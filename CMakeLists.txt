@@ -44,7 +44,15 @@ target_compile_definitions(LyricVisualizer PUBLIC
 target_link_libraries(LyricVisualizer
   PRIVATE
     juce::juce_audio_utils
+    juce::juce_dsp
   PUBLIC
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags
 )
+
+# Onset detector test: `build/onset_test` (synthetic) or `build/onset_test take.wav`
+juce_add_console_app(onset_test PRODUCT_NAME "onset_test")
+target_sources(onset_test PRIVATE Tests/OnsetTest.cpp)
+target_compile_definitions(onset_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(onset_test PRIVATE juce::juce_dsp juce::juce_audio_formats
+  PUBLIC juce::juce_recommended_config_flags)

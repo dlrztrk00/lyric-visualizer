@@ -2,8 +2,9 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
+#include "OnsetDetector.h"
 
-// M0: passes audio through untouched and measures it.
+// Passes audio through untouched and listens: loudness (RMS/peak) and strums.
 // The audio thread writes the levels; the editor reads them on the message thread.
 class LyricVisualizerProcessor : public juce::AudioProcessor
 {
@@ -39,8 +40,14 @@ public:
     float getRms() const noexcept  { return rms.load (std::memory_order_relaxed); }
     float getPeak() const noexcept { return peak.load (std::memory_order_relaxed); }
 
+    // Increments once per detected strum. The editor compares it with the last
+    // value it saw, so no strum is lost between two repaints.
+    uint32_t getStrumCount() const noexcept { return strumCount.load (std::memory_order_relaxed); }
+
 private:
     std::atomic<float> rms { 0.0f }, peak { 0.0f };
+    std::atomic<uint32_t> strumCount { 0 };
+    OnsetDetector onsets;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LyricVisualizerProcessor)
 };

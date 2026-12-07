@@ -8,8 +8,9 @@ LyricVisualizerProcessor::LyricVisualizerProcessor()
 {
 }
 
-void LyricVisualizerProcessor::prepareToPlay (double, int)
+void LyricVisualizerProcessor::prepareToPlay (double sampleRate, int)
 {
+    onsets.prepare (sampleRate);
     rms.store (0.0f);
     peak.store (0.0f);
 }
@@ -44,6 +45,23 @@ void LyricVisualizerProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     rms.store  (blockRms,  std::memory_order_relaxed);
     peak.store (blockPeak, std::memory_order_relaxed);
+
+    // Strum detection runs on a mono mix of the input.
+    if (numIn > 0)
+    {
+        const auto gain = 1.0f / (float) numIn;
+        uint32_t found = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            float x = 0.0f;
+            for (auto ch = 0; ch < numIn; ++ch)
+                x += buffer.getSample (ch, i);
+            if (onsets.processSample (x * gain))
+                ++found;
+        }
+        if (found > 0)
+            strumCount.fetch_add (found, std::memory_order_relaxed);
+    }
 }
 
 juce::AudioProcessorEditor* LyricVisualizerProcessor::createEditor()

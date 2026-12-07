@@ -6,13 +6,25 @@ react to the guitar: chords pick the colour, loudness sets the size, strums
 make them bounce, and tone shapes the texture. The look is a 90s TV and a
 pixel-art game, with a cassette tape as the character.
 
-## Status: M0, skeleton
+## Status: M1, loudness and strums
 
 What works now:
 - Loads in Logic as an audio effect (`aufx`). Audio passes through untouched.
-- The window shows a blocky level meter with a peak hold, plus scanlines.
+- **Strum detection:** spectral flux on log-compressed magnitudes, with an
+  adaptive threshold and peak picking (1024-point FFT, 256-sample hop, 80 ms
+  refractory). Synthetic test: 28/28 strums, no false alarms, worst lag 17 ms.
+- **The screen:** a 160x90 pixel-art scene upscaled 4x, with scanlines. The
+  cassette's reels spin with loudness, and each strum gives a 1–2 pixel bounce.
+  The HUD shows a strum counter and an 8-block loudness meter.
 
-Next: M1, where loudness and strum detection drive the first visual.
+Next: M2, where timbre (spectral centroid) drives texture and motion.
+
+## Test the strum detector
+
+```bash
+build/onset_test_artefacts/Release/onset_test            # synthetic strums -> PASS/FAIL
+build/onset_test_artefacts/Release/onset_test take.wav   # strum times in a real take
+```
 
 ## Build
 
