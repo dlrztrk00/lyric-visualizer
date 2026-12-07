@@ -13,9 +13,13 @@ What works now:
 - **Strum detection:** spectral flux on log-compressed magnitudes, with an
   adaptive threshold and peak picking (1024-point FFT, 256-sample hop, 80 ms
   refractory). Synthetic test: 28/28 strums, no false alarms, worst lag 17 ms.
-- **The screen:** a 160x90 pixel-art scene upscaled 4x, with scanlines. The
-  cassette's reels spin with loudness, and each strum gives a 1–2 pixel bounce.
-  The HUD shows a strum counter and an 8-block loudness meter.
+- **The screen:** a 160x90 pixel-art game scene upscaled 4x, under a CRT/VHS
+  layer. The cassette stays calm: its reels spin with loudness, and each strum
+  gives a 1–2 pixel bounce. The world carries the energy instead:
+  - loudness → how fast the hills and ground scroll (parallax), and the hearts
+  - each strum → a spark burst (bigger when harder), a VHS tracking slip, a
+    flash of static, and score + combo in the HUD
+  - always on: scanlines, curved-tube vignette, light static
 
 Next: M2, where timbre (spectral centroid) drives texture and motion.
 

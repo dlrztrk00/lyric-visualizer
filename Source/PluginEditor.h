@@ -2,9 +2,13 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include <vector>
 
-// M1 screen: a 160x90 pixel-art scene, upscaled 4x without smoothing.
-// The cassette's reels spin with loudness; each strum gives a 1-2 pixel bounce.
+// M1 screen: a 160x90 pixel-art game scene, upscaled 4x without smoothing,
+// under a CRT/VHS layer. The cassette stays calm (1-2 px bounce); the world
+// around it carries the energy:
+//   loudness -> scroll speed, reel speed, hearts
+//   strum    -> spark burst, VHS tracking slip, flash, score + combo
 // Polls the processor at 60 Hz; never touches the audio thread.
 class LyricVisualizerEditor : public juce::AudioProcessorEditor,
                               private juce::Timer
@@ -18,19 +22,29 @@ public:
     static constexpr int sceneW = 160, sceneH = 90, scale = 4;
 
 private:
+    struct Spark { float x, y, vx, vy, life; };
+
     void timerCallback() override;
+    void onStrum();
     void drawScene();
     void drawHud (juce::Graphics&) const;
+    void drawCrt (juce::Graphics&);
 
     LyricVisualizerProcessor& audioProcessor;
     juce::Image scene { juce::Image::ARGB, sceneW, sceneH, true };
+    juce::Random rng;
+    std::vector<Spark> sparks;
+    std::vector<juce::Point<int>> stars;   // fixed random sky, generated once
 
     float    level      = 0.0f;   // 0..1, smoothed meter position (-60..0 dB)
-    float    impulse    = 0.0f;   // 1 on a strum, decays: drives the bounce
+    float    impulse    = 0.0f;   // 1 on a strum, decays: bounce + flash
+    float    tracking   = 0.0f;   // VHS slip strength, kicked by strums
+    int      trackingY  = 0;      // scene row where the slip band starts
     float    reelAngle  = 0.0f;
     float    scroll     = 0.0f;
-    double   time       = 0.0;
-    uint32_t lastStrums = 0, strumsSeen = 0;
+    double   time       = 0.0, lastStrumTime = -10.0;
+    uint32_t lastStrums = 0;
+    int      score = 0, combo = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LyricVisualizerEditor)
 };
