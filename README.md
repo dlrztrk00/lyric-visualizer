@@ -6,7 +6,7 @@ react to the guitar: chords pick the colour, loudness sets the size, strums
 make them bounce, and tone shapes the texture. The look is a 90s TV and a
 pixel-art game, with a cassette tape as the character.
 
-## Status: M2, timbre
+## Status: M3, chords
 
 What works now:
 - Loads in Logic as an audio effect (`aufx`). Audio passes through untouched.
@@ -17,6 +17,12 @@ What works now:
   centroid, half the share of energy above 1.5 kHz, both on log scales,
   computed in the same FFT frame. Calibrated on Logic's guitar samples, clean
   (0.16–0.34) and through tanh overdrive (0.46–0.70).
+- **Chords:** their own 8192-point FFT (5.4 Hz bins, so the low strings'
+  semitones separate), folded into a 12-bin chroma between 100 Hz and 5 kHz,
+  matched against 24 major/minor templates that include each note's first six
+  harmonics. A new chord has to win ~140 ms in a row. Synthetic test: ten real
+  voicings (open E A D G Am Em Dm C, barre F and Bm) named 10/10 clean and 10/10
+  overdriven.
 - **The screen:** a 160x90 pixel-art game scene upscaled 4x, under a CRT/VHS
   layer. The cassette stays calm: its reels spin with loudness, and each strum
   gives a 1–2 pixel bounce. The world carries the energy instead:
@@ -26,14 +32,19 @@ What works now:
   - tone → clean is smooth and calm; distorted grows jagged ridges on the
     hills, splits red from blue, jitters rows, adds static and speeds up the
     sparks. The HUD reads CLEAN / CRUNCH / FUZZ.
+  - chord → palette swap of the whole scene, like an old console changing
+    levels: the root picks the hue on a 12-step wheel (C red, every semitone
+    30 degrees on), minor is the same hue less saturated; eyes and sparks take
+    the opposite hue. The chord name sits in the HUD.
   - always on: scanlines, curved-tube vignette, light static
 
-Next: M3, where chords (chroma) set the palette.
+Next: M4, the lyric editor, synced to the Logic playhead.
 
 ## Demo mode
 
 To check the look without a guitar, launch the Standalone with `LV_DEMO=1`:
-it strums every 0.5 s and sweeps tone from clean to fuzz and back over 12 s.
+it strums every 0.5 s, sweeps tone from clean to fuzz and back over 12 s, and
+plays C G Am F, four strums each.
 
 ```bash
 open --env LV_DEMO=1 "build/LyricVisualizer_artefacts/Release/Standalone/Lyric Visualizer.app"
@@ -46,6 +57,7 @@ build/onset_test_artefacts/Release/onset_test                 # synthetic strums
 build/onset_test_artefacts/Release/onset_test take.wav        # strum count + median timbre of a real take
 DRIVE=30 build/onset_test_artefacts/Release/onset_test take.wav   # same, through tanh overdrive first
 ONSET_TIMES=1 build/onset_test_artefacts/Release/onset_test take.wav   # also print every strum time
+CHORDS=1 build/onset_test_artefacts/Release/onset_test take.wav        # also print the chord timeline
 ```
 
 ## Build

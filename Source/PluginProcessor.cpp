@@ -11,6 +11,7 @@ LyricVisualizerProcessor::LyricVisualizerProcessor()
 void LyricVisualizerProcessor::prepareToPlay (double sampleRate, int)
 {
     onsets.prepare (sampleRate);
+    chords.prepare (sampleRate);
     rms.store (0.0f);
     peak.store (0.0f);
 }
@@ -58,10 +59,12 @@ void LyricVisualizerProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
                 x += buffer.getSample (ch, i);
             if (onsets.processSample (x * gain))
                 ++found;
+            chords.processSample (x * gain);
         }
         if (found > 0)
             strumCount.fetch_add (found, std::memory_order_relaxed);
         tone.store (onsets.getTone(), std::memory_order_relaxed);
+        chord.store (chords.getChord(), std::memory_order_relaxed);
     }
 }
 

@@ -4,13 +4,14 @@
 #include "PluginProcessor.h"
 #include <vector>
 
-// Screen (M2): a 160x90 pixel-art game scene, upscaled 4x without smoothing,
+// Screen (M3): a 160x90 pixel-art game scene, upscaled 4x without smoothing,
 // under a CRT/VHS layer. The cassette stays calm (1-2 px bounce); the world
 // around it carries the energy:
 //   loudness -> scroll speed, reel speed, hearts
 //   strum    -> spark burst, VHS tracking slip, flash, score + combo
 //   tone     -> clean: smooth and calm; distorted: jagged hills, RGB split,
 //               static, jittering rows, faster sparks
+//   chord    -> palette swap of the whole scene; chord name in the HUD
 // Polls the processor at 60 Hz; never touches the audio thread.
 class LyricVisualizerEditor : public juce::AudioProcessorEditor,
                               private juce::Timer
@@ -25,6 +26,10 @@ public:
 
 private:
     struct Spark { float x, y, vx, vy, life; };
+
+    // Every scene colour that follows the chord.
+    struct Palette { juce::Colour sky[5], farHills, nearHills, ground, accent; };
+    static Palette paletteFor (int chord);
 
     void timerCallback() override;
     void onStrum();
@@ -50,6 +55,8 @@ private:
     double   time       = 0.0, lastStrumTime = -10.0;
     uint32_t lastStrums = 0;
     int      score = 0, combo = 0;
+    int      chord = -1;
+    Palette  pal = paletteFor (-1);
     bool     demo = false;   // LV_DEMO=1: fake input, for checking the look without a guitar
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LyricVisualizerEditor)

@@ -11,24 +11,40 @@ namespace
         return juce::jlimit (0.0f, 1.0f, (db - floorDb) / -floorDb);
     }
 
-    // Fixed palette for now. M3 swaps it per chord.
     const juce::Colour outline  { 0xff141414 };
     const juce::Colour shell    { 0xff9a9a9a };
     const juce::Colour white    { 0xffffffff };
     const juce::Colour legs     { 0xff2e2e2e };
-    const juce::Colour accent   { 0xff3dc8e0 };   // pupils + sparks: becomes the chord colour in M3
     const juce::Colour heartOn  { 0xffff3355 };
     const juce::Colour heartOff { 0xff553344 };
-
-    const juce::Colour sky[] = { juce::Colour (0xff04050c), juce::Colour (0xff070b1e),
-                                 juce::Colour (0xff0b1434), juce::Colour (0xff10204c),
-                                 juce::Colour (0xff152c60) };
-    const juce::Colour farHills   { 0xff1c6e6a };
-    const juce::Colour nearHills  { 0xff1f2f8e };
-    const juce::Colour ground     { 0xff4a1a5c };
     const juce::Colour groundLine { 0xff8a8a9a };
 
     const char* const heart[] = { ".X.X.", "XXXXX", ".XXX.", "..X.." };
+}
+
+// A palette swap, like an old console changing levels. The chord's root picks
+// the hue on a 12-step colour wheel (C red, then every semitone 30 degrees on);
+// a minor chord is the same hue, less saturated. No chord yet: the blue night.
+LyricVisualizerEditor::Palette LyricVisualizerEditor::paletteFor (int c)
+{
+    if (c < 0)
+        return { { juce::Colour (0xff04050c), juce::Colour (0xff070b1e), juce::Colour (0xff0b1434),
+                   juce::Colour (0xff10204c), juce::Colour (0xff152c60) },
+                 juce::Colour (0xff1c6e6a), juce::Colour (0xff1f2f8e), juce::Colour (0xff4a1a5c),
+                 juce::Colour (0xff3dc8e0) };
+
+    const auto hue = (float) (c % 12) / 12.0f;
+    const auto sat = c >= 12 ? 0.45f : 0.75f;
+    const auto at  = [] (float h) { return h - std::floor (h); };
+
+    Palette p;
+    for (int i = 0; i < 5; ++i)
+        p.sky[i] = juce::Colour::fromHSL (hue, sat, 0.05f + 0.045f * (float) i, 1.0f);
+    p.farHills  = juce::Colour::fromHSL (at (hue + 0.11f), sat, 0.38f, 1.0f);
+    p.nearHills = juce::Colour::fromHSL (at (hue + 0.22f), sat, 0.30f, 1.0f);
+    p.ground    = juce::Colour::fromHSL (at (hue + 0.33f), sat, 0.20f, 1.0f);
+    p.accent    = juce::Colour::fromHSL (at (hue + 0.5f), 0.85f, 0.62f, 1.0f);   // opposite hue: pupils + sparks pop
+    return p;
 }
 
 LyricVisualizerEditor::LyricVisualizerEditor (LyricVisualizerProcessor& p)
@@ -80,7 +96,14 @@ void LyricVisualizerEditor::timerCallback()
         const auto phase = std::fmod (time, 12.0) / 12.0;
         tone  = (float) (0.5 - 0.5 * std::cos (phase * juce::MathConstants<double>::twoPi));
         level = juce::jmax (0.75f, level * 0.92f);
-        if (time - lastStrumTime >= 0.5) onStrum();
+        if (time - lastStrumTime >= 0.5)
+        {
+            onStrum();
+            // C G Am F, four strums each
+            const int progression[] = { 0, 7, 12 + 9, 5 };
+            const auto c = progression[((int) (time / 0.5) / 4) % 4];
+            if (c != chord) { chord = c; pal = paletteFor (c); }
+        }
     }
     else
     {
@@ -93,6 +116,9 @@ void LyricVisualizerEditor::timerCallback()
             lastStrums = strums;
             onStrum();
         }
+
+        const auto c = audioProcessor.getChord();
+        if (c != chord) { chord = c; pal = paletteFor (c); }
     }
     if (time - lastStrumTime > 1.5) combo = 0;
 
@@ -124,8 +150,8 @@ void LyricVisualizerEditor::drawScene()
 
     // Sky bands and slowly drifting, twinkling stars.
     for (int i = 0; i < 5; ++i)
-        px (0, i * 10, sceneW, 10, sky[i]);
-    px (0, 50, sceneW, groundY - 50, sky[4]);
+        px (0, i * 10, sceneW, 10, pal.sky[i]);
+    px (0, 50, sceneW, groundY - 50, pal.sky[4]);
 
     const auto tick = (int) (time * 3.0);
     for (size_t i = 0; i < stars.size(); ++i)
@@ -142,18 +168,18 @@ void LyricVisualizerEditor::drawScene()
         // Clean: smooth rolling hills. Distorted: a jagged ridge grows on top.
         const auto jag = std::sin (u * 1.7f) * std::sin (u * 0.9f) * tone * 4.0f;
         const auto h = 16.0f + std::sin (u * 0.05f) * 7.0f + std::sin (u * 0.13f) * 3.0f + jag;
-        px (x, groundY - (int) h, 1, (int) h, farHills);
+        px (x, groundY - (int) h, 1, (int) h, pal.farHills);
     }
     for (int x = 0; x < sceneW; ++x)
     {
         const auto u = (float) x + scroll * 0.7f;
         const auto jag = std::abs (std::sin (u * 2.3f)) * tone * 3.0f;
         const auto h = 6.0f + std::abs (std::sin (u * 0.08f)) * 7.0f + jag;
-        px (x, groundY - (int) h, 1, (int) h, nearHills);
+        px (x, groundY - (int) h, 1, (int) h, pal.nearHills);
     }
 
     // Ground, with dashes that run at full speed.
-    px (0, groundY, sceneW, sceneH - groundY, ground);
+    px (0, groundY, sceneW, sceneH - groundY, pal.ground);
     for (int x = -((int) scroll % 8); x < sceneW; x += 8)
         px (x, groundY + 1, 4, 1, groundLine);
 
@@ -170,7 +196,7 @@ void LyricVisualizerEditor::drawScene()
     const auto reel = [&] (int cx, int cy)
     {
         px (cx - 3, cy - 3, 6, 6, white);
-        px (cx - 2, cy - 2, 4, 4, accent);
+        px (cx - 2, cy - 2, 4, 4, pal.accent);
         px (cx - 1, cy - 1, 2, 2, outline);
         if (((int) reelAngle) % 2 == 0)
         { px (cx, cy - 3, 1, 1, outline); px (cx + 2, cy, 1, 1, outline); px (cx, cy + 2, 1, 1, outline); px (cx - 3, cy, 1, 1, outline); }
@@ -184,9 +210,9 @@ void LyricVisualizerEditor::drawScene()
     px (x + 5,  y + 16 - squash, 2, 4 - bounce, legs);
     px (x + 21, y + 16 - squash, 2, 4 - bounce, legs);
 
-    // Sparks: white while fresh, accent as they fade.
+    // Sparks: white while fresh, accent colour as they fade.
     for (const auto& s : sparks)
-        px ((int) s.x, (int) s.y, 2, 2, s.life > 0.5f ? white : accent);
+        px ((int) s.x, (int) s.y, 2, 2, s.life > 0.5f ? white : pal.accent);
 
     // Hearts = loudness, top right, in scene pixels so they stay crisp.
     const int lit = juce::roundToInt (level * 5.0f);
@@ -213,14 +239,20 @@ void LyricVisualizerEditor::drawHud (juce::Graphics& g) const
     if (combo > 1)
         shadowText ("x" + juce::String (combo) + " COMBO", 16, 40, juce::Colour (0xff3de08a));
 
-    // Tone, like a game's status: under the hearts.
+    // Chord, under the hearts, in the palette's accent colour.
+    g.setColour (juce::Colours::black);
+    g.drawText (ChordDetector::chordName (chord), getWidth() - 203, 47, 180, 26, juce::Justification::right);
+    g.setColour (pal.accent);
+    g.drawText (ChordDetector::chordName (chord), getWidth() - 206, 44, 180, 26, juce::Justification::right);
+
+    // Tone, like a game's status: under the chord.
     const auto [word, colour] = tone < 0.33f ? std::pair { "CLEAN",  juce::Colour (0xff3dc8e0) }
                               : tone < 0.55f ? std::pair { "CRUNCH", juce::Colour (0xffffc23d) }
                                              : std::pair { "FUZZ",   juce::Colour (0xffff3355) };
     g.setColour (juce::Colours::black);
-    g.drawText (word, getWidth() - 203, 49, 180, 26, juce::Justification::right);
+    g.drawText (word, getWidth() - 203, 77, 180, 26, juce::Justification::right);
     g.setColour (colour);
-    g.drawText (word, getWidth() - 206, 46, 180, 26, juce::Justification::right);
+    g.drawText (word, getWidth() - 206, 74, 180, 26, juce::Justification::right);
 }
 
 void LyricVisualizerEditor::drawCrt (juce::Graphics& g)

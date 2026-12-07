@@ -3,8 +3,9 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
 #include "GuitarAnalyser.h"
+#include "ChordDetector.h"
 
-// Passes audio through untouched and listens: loudness (RMS/peak), strums, timbre.
+// Passes audio through untouched and listens: loudness (RMS/peak), strums, timbre, chords.
 // The audio thread writes the levels; the editor reads them on the message thread.
 class LyricVisualizerProcessor : public juce::AudioProcessor
 {
@@ -47,11 +48,16 @@ public:
     // Timbre, 0 = dark / clean, 1 = bright / distorted (see GuitarAnalyser::getTone).
     float getTone() const noexcept { return tone.load (std::memory_order_relaxed); }
 
+    // -1 none yet, 0..11 major C..B, 12..23 minor (see ChordDetector).
+    int getChord() const noexcept { return chord.load (std::memory_order_relaxed); }
+
 private:
     std::atomic<float> rms { 0.0f }, peak { 0.0f };
     std::atomic<uint32_t> strumCount { 0 };
     std::atomic<float> tone { 0.0f };
+    std::atomic<int> chord { -1 };
     GuitarAnalyser onsets;
+    ChordDetector chords;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LyricVisualizerProcessor)
 };

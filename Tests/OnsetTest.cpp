@@ -2,12 +2,14 @@
 //
 //   onset_test              synthetic strums at known times -> hits, misses, false alarms
 //                           + timbre: the same chord clean vs distorted -> tone must rise
+//                           + chords: ten real voicings, clean and overdriven -> named correctly
 //   onset_test file.wav     prints the strum times it finds in a real recording
 //
 // Exit code 0 = synthetic test passed.
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/GuitarAnalyser.h"
+#include "../Source/ChordDetector.h"
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -20,11 +22,19 @@ namespace
 
     struct Strum { double time; float amp; int chord; };
 
-    const double chords[4][6] = {
-        { 82.41, 123.47, 164.81, 207.65, 246.94, 329.63 },   // E
-        { 110.0, 164.81, 220.0,  277.18, 329.63, 440.0  },   // A
-        { 146.83, 220.0, 293.66, 369.99, 440.0,  587.33 },   // D
-        { 98.0,  123.47, 146.83, 196.0,  246.94, 392.0  },   // G
+    // Guitar voicings, string frequencies low to high. The first four feed the strum test.
+    struct Voicing { const char* name; int expected; std::vector<double> strings; };
+    const std::vector<Voicing> chords = {
+        { "E",  4,      { 82.41, 123.47, 164.81, 207.65, 246.94, 329.63 } },   // 022100
+        { "A",  9,      { 110.0, 164.81, 220.0, 277.18, 329.63 } },            // x02220
+        { "D",  2,      { 146.83, 220.0, 293.66, 369.99 } },                   // xx0232
+        { "G",  7,      { 98.0, 123.47, 146.83, 196.0, 246.94, 392.0 } },      // 320003
+        { "Am", 12 + 9, { 110.0, 164.81, 220.0, 261.63, 329.63 } },            // x02210
+        { "Em", 12 + 4, { 82.41, 123.47, 164.81, 196.0, 246.94, 329.63 } },    // 022000
+        { "Dm", 12 + 2, { 146.83, 220.0, 293.66, 349.23 } },                   // xx0231
+        { "C",  0,      { 130.81, 164.81, 196.0, 261.63, 329.63 } },           // x32010
+        { "F",  5,      { 87.31, 130.81, 174.61, 220.0, 261.63, 349.23 } },    // 133211 barre
+        { "Bm", 12 + 11,{ 123.47, 185.0, 246.94, 293.66, 369.99 } },           // x24432 barre
     };
 
     std::vector<float> renderStrums (const std::vector<Strum>& strums, double seconds)
@@ -38,11 +48,12 @@ namespace
         for (const auto& s : strums)
         {
             const auto start = (size_t) (s.time * fs);
-            for (int str = 0; str < 6; ++str)
+            const auto& strings = chords[(size_t) s.chord].strings;
+            for (size_t str = 0; str < strings.size(); ++str)
             {
                 // Strings enter one after another over ~15 ms, like a real downstroke.
-                const auto offset = start + (size_t) (str * 0.003 * fs);
-                const auto f = chords[s.chord][str];
+                const auto offset = start + (size_t) ((double) str * 0.003 * fs);
+                const auto f = strings[str];
                 for (size_t i = 0; offset + i < out.size(); ++i)
                 {
                     const auto t = (double) i / fs;
@@ -163,6 +174,38 @@ namespace
         return pass ? 0 : 1;
     }
 
+    int runChords()
+    {
+        int correct = 0, correctDriven = 0;
+        std::printf ("chords   ");
+        for (size_t c = 0; c < chords.size(); ++c)
+        {
+            // two strums of the chord, 1 s apart, then read what the detector settled on
+            const auto clean = renderStrums ({ { 0.0, 0.5f, (int) c }, { 1.0, 0.4f, (int) c } }, 2.0);
+            auto driven = clean;
+            float peak = 1e-9f;
+            for (auto x : clean) peak = std::max (peak, std::abs (x));
+            for (auto& x : driven) x = 0.5f * std::tanh (10.0f * x / peak);
+
+            const auto settle = [] (const std::vector<float>& a)
+            {
+                ChordDetector d;
+                d.prepare (fs);
+                for (auto x : a) d.processSample (x);
+                return d.getChord();
+            };
+            const auto got = settle (clean), gotDriven = settle (driven);
+            correct += got == chords[c].expected;
+            correctDriven += gotDriven == chords[c].expected;
+            std::printf ("%s:%s/%s  ", chords[c].name, ChordDetector::chordName (got).toRawUTF8(),
+                         ChordDetector::chordName (gotDriven).toRawUTF8());
+        }
+        std::printf ("\n         clean %d/%d, overdriven %d/%d\n", correct, (int) chords.size(), correctDriven, (int) chords.size());
+        const bool pass = correct == (int) chords.size() && correctDriven >= (int) chords.size() - 2;
+        std::printf (pass ? "chords PASS\n" : "chords FAIL\n");
+        return pass ? 0 : 1;
+    }
+
     int runFile (const char* path)
     {
         juce::AudioFormatManager fm;
@@ -209,6 +252,16 @@ namespace
         }
         const auto median = [] (std::vector<float> v) { if (v.empty()) return 0.0f; std::nth_element (v.begin(), v.begin() + (long) v.size() / 2, v.end()); return v[v.size() / 2]; };
         std::printf ("timbre: tone %.2f  centroid %5.0f Hz  high %.4f\n", median (tone), median (cen), median (flat));
+
+        // CHORDS=1: the chord timeline, one line per change.
+        if (std::getenv ("CHORDS") != nullptr)
+        {
+            ChordDetector cd;
+            cd.prepare (reader->sampleRate);
+            for (size_t i = 0; i < mono.size(); ++i)
+                if (cd.processSample (mono[i]))
+                    std::printf ("  %7.2f s  %s\n", (double) i / reader->sampleRate, ChordDetector::chordName (cd.getChord()).toRawUTF8());
+        }
         return 0;
     }
 }
@@ -218,5 +271,6 @@ int main (int argc, char** argv)
     if (argc > 1) return runFile (argv[1]);
     const auto strums = runSynthetic();
     const auto timbre = runTimbre();
-    return strums | timbre;
+    const auto chordsOk = runChords();
+    return strums | timbre | chordsOk;
 }
