@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <array>
 #include <atomic>
 #include "GuitarAnalyser.h"
 #include "ChordDetector.h"
@@ -51,19 +52,40 @@ public:
     // -1 none yet, 0..11 major C..B, 12..23 minor (see ChordDetector).
     int getChord() const noexcept { return chord.load (std::memory_order_relaxed); }
 
+    // What the screen shows, stamped with when its audio will be heard.
+    //
+    // Why: Logic processes recorded tracks ahead of playback, by hundreds of ms
+    // at times, so reacting the moment the audio arrives puts the picture ahead
+    // of the sound. Each block's host time (from the AU timestamp) says when it
+    // plays; the editor holds every event until then. Clock: mach host time in
+    // ns, the same as nowNs().
+    struct Event
+    {
+        enum Type { level, tone, strum, chord };
+        int64_t atNs;
+        Type type;
+        float value;
+    };
+
+    static int64_t nowNs() noexcept;
+
+    // Message thread: takes the next waiting event. False when none.
+    bool popEvent (Event&) noexcept;
+
 private:
     std::atomic<float> rms { 0.0f }, peak { 0.0f };
     std::atomic<uint32_t> strumCount { 0 };
     std::atomic<float> tone { 0.0f };
     std::atomic<int> chord { -1 };
 
-    // How long the screen waits before showing a new chord. The detector
-    // decides ~60 ms after a strum, which can be ahead of what you hear: Logic
-    // processes playback ahead of time, and the interface's output buffer
-    // delays the sound. The right value depends on the setup, so it's a knob.
-    juce::AudioParameterFloat* chordDelayMs = nullptr;
-    int pendingChord = -1, pendingLeft = 0;
+    // Fine-tune on top of the host time: shifts everything the screen shows
+    // later by this much (0-500 ms), for setups where it still runs early.
+    juce::AudioParameterFloat* visualDelayMs = nullptr;
     double currentFs = 44100.0;
+
+    void pushEvent (const Event&) noexcept;
+    juce::AbstractFifo fifo { 4096 };
+    std::array<Event, 4096> events {};
 
     GuitarAnalyser onsets;
     ChordDetector chords;

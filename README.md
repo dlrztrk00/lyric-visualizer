@@ -49,14 +49,18 @@ What works now:
 
 Next: M4, the lyric editor, synced to the Logic playhead.
 
-## Sync: Chord delay
+## Sync with what you hear
 
-The detector names a chord ~60 ms after the strum, which can be *ahead* of
-what you hear: Logic processes recorded tracks ahead of playback, and the
-audio interface's output buffer delays the sound. **Chord delay** (0–200 ms,
-default 20) holds each new chord back before the screen shows it. In Logic:
-the plugin window's View menu → Controls, set it until the colour lands on the
-strum, then back to Editor. It's saved with the project.
+Logic processes recorded tracks ahead of playback, so a plugin that reacts the
+moment audio arrives runs ahead of the sound. Here every strum, chord change
+and level reading is stamped with when its block will be heard (the host time
+in the AU's render timestamp), and the screen holds it until then. Without a
+usable host time (Standalone, some hosts) it reacts at once.
+
+If it still looks early, **Visual delay** (0–500 ms, default 0) shifts the
+whole picture later. In Logic: the plugin window's header → **View** pop-up
+(it says *Editor*) → *Controls*, set it, then back to *Editor*. It's saved with
+the project.
 
 ## Demo mode
 

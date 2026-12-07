@@ -1,28 +1,29 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <time.h>
 
 LyricVisualizerProcessor::LyricVisualizerProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
-    addParameter (chordDelayMs = new juce::AudioParameterFloat (
-        juce::ParameterID { "chordDelay", 1 }, "Chord delay",
-        juce::NormalisableRange<float> (0.0f, 200.0f, 1.0f), 20.0f,
+    addParameter (visualDelayMs = new juce::AudioParameterFloat (
+        juce::ParameterID { "chordDelay", 1 }, "Visual delay",
+        juce::NormalisableRange<float> (0.0f, 500.0f, 1.0f), 0.0f,
         juce::AudioParameterFloatAttributes().withLabel ("ms")));
 }
 
 void LyricVisualizerProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     juce::XmlElement xml ("LyricVisualizer");
-    xml.setAttribute ("chordDelay", (double) chordDelayMs->get());
+    xml.setAttribute ("chordDelay", (double) visualDelayMs->get());
     copyXmlToBinary (xml, dest);
 }
 
 void LyricVisualizerProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
-        *chordDelayMs = (float) xml->getDoubleAttribute ("chordDelay", chordDelayMs->get());
+        *visualDelayMs = (float) xml->getDoubleAttribute ("chordDelay", visualDelayMs->get());
 }
 
 void LyricVisualizerProcessor::prepareToPlay (double sampleRate, int)
@@ -30,7 +31,6 @@ void LyricVisualizerProcessor::prepareToPlay (double sampleRate, int)
     onsets.prepare (sampleRate);
     chords.prepare (sampleRate);
     currentFs = sampleRate;
-    pendingChord = -1; pendingLeft = 0;
     chord.store (-1);
     rms.store (0.0f);
     peak.store (0.0f);
@@ -67,13 +67,25 @@ void LyricVisualizerProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     rms.store  (blockRms,  std::memory_order_relaxed);
     peak.store (blockPeak, std::memory_order_relaxed);
 
-    // Strum detection runs on a mono mix of the input.
+    // When this block will be heard. Without a usable host time (Standalone,
+    // some VST3 hosts, a clock that isn't mach time), assume now.
+    const auto now = nowNs();
+    int64_t blockNs = now;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+            if (auto host = pos->getHostTimeNs())
+                if (std::abs ((int64_t) *host - now) < 2'000'000'000)
+                    blockNs = (int64_t) *host;
+    blockNs += (int64_t) (visualDelayMs->get() * 1.0e6f);
+    const auto at = [&] (int i) { return blockNs + (int64_t) (i * 1.0e9 / currentFs); };
+
+    pushEvent ({ blockNs, Event::level, blockRms });
+
+    // Analysis runs on a mono mix of the input.
     if (numIn > 0)
     {
         const auto gain = 1.0f / (float) numIn;
         uint32_t found = 0;
-        const auto delaySamples = (int) (chordDelayMs->get() * 0.001 * currentFs);
-        int shown = chord.load (std::memory_order_relaxed);
         for (int i = 0; i < n; ++i)
         {
             float x = 0.0f;
@@ -83,20 +95,36 @@ void LyricVisualizerProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             {
                 ++found;
                 chords.notifyStrum();
+                pushEvent ({ at (i), Event::strum, 1.0f });
             }
-            chords.processSample (x * gain);
-
-            // Show a new chord only after the delay.
-            const auto c = chords.getChord();
-            if (c != pendingChord) { pendingChord = c; pendingLeft = delaySamples; }
-            if (pendingLeft > 0) --pendingLeft;
-            if (pendingLeft == 0) shown = pendingChord;
+            if (chords.processSample (x * gain))
+                pushEvent ({ at (i), Event::chord, (float) chords.getChord() });
         }
         if (found > 0)
             strumCount.fetch_add (found, std::memory_order_relaxed);
         tone.store (onsets.getTone(), std::memory_order_relaxed);
-        chord.store (shown, std::memory_order_relaxed);
+        chord.store (chords.getChord(), std::memory_order_relaxed);
+        pushEvent ({ blockNs, Event::tone, onsets.getTone() });
     }
+}
+
+int64_t LyricVisualizerProcessor::nowNs() noexcept
+{
+    return (int64_t) clock_gettime_nsec_np (CLOCK_UPTIME_RAW);   // mach_absolute_time in ns
+}
+
+void LyricVisualizerProcessor::pushEvent (const Event& e) noexcept
+{
+    const auto scope = fifo.write (1);
+    if (scope.blockSize1 > 0) events[(size_t) scope.startIndex1] = e;   // full (editor closed): drop
+}
+
+bool LyricVisualizerProcessor::popEvent (Event& e) noexcept
+{
+    const auto scope = fifo.read (1);
+    if (scope.blockSize1 == 0) return false;
+    e = events[(size_t) scope.startIndex1];
+    return true;
 }
 
 juce::AudioProcessorEditor* LyricVisualizerProcessor::createEditor()

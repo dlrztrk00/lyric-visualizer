@@ -1,5 +1,7 @@
 #pragma once
 
+#include <deque>
+
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include <vector>
@@ -53,10 +55,11 @@ private:
     float    reelAngle  = 0.0f;
     float    scroll     = 0.0f;
     double   time       = 0.0, lastStrumTime = -10.0;
-    uint32_t lastStrums = 0;
     int      score = 0, combo = 0;
     int      chord = -1;
     Palette  pal = paletteFor (-1);
+    std::deque<LyricVisualizerProcessor::Event> waiting;   // popped, not yet due
+    float    targetLevel = 0.0f, targetTone = 0.0f;
     bool     demo = false;   // LV_DEMO=1: fake input, for checking the look without a guitar
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LyricVisualizerEditor)
