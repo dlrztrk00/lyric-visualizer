@@ -54,8 +54,12 @@ Next: M4, the lyric editor, synced to the Logic playhead.
 Logic processes recorded tracks ahead of playback, so a plugin that reacts the
 moment audio arrives runs ahead of the sound. Here every strum, chord change
 and level reading is stamped with when its block will be heard (the host time
-in the AU's render timestamp), and the screen holds it until then. Without a
-usable host time (Standalone, some hosts) it reacts at once.
+in the AU's render timestamp), and the screen holds it until then. Strums and chord changes are stamped on
+the attack that caused them, not on the moment they were decided (~17 / ~60 ms
+later): during playback Logic is far enough ahead that the decision is ready
+before the attack is heard, so the colour lands on the strum. Live there's no
+lookahead, so they show as soon as they're decided. Without a usable host time
+(Standalone, some hosts) everything reacts at once.
 
 If it still looks early, **Visual delay** (0–500 ms, default 0) shifts the
 whole picture later. In Logic: the plugin window's header → **View** pop-up

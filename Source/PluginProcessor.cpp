@@ -77,6 +77,10 @@ void LyricVisualizerProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
                 if (std::abs ((int64_t) *host - now) < 2'000'000'000)
                     blockNs = (int64_t) *host;
     blockNs += (int64_t) (visualDelayMs->get() * 1.0e6f);
+    // Strums and chord changes are placed on the attack that caused them, not
+    // on the sample where they were decided: during playback Logic has
+    // processed far enough ahead that the decision is ready before the attack
+    // is heard. Live, there's no lookahead: they show as soon as decided.
     const auto at = [&] (int i) { return blockNs + (int64_t) (i * 1.0e9 / currentFs); };
 
     pushEvent ({ blockNs, Event::level, blockRms });
@@ -95,10 +99,10 @@ void LyricVisualizerProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             {
                 ++found;
                 chords.notifyStrum();
-                pushEvent ({ at (i), Event::strum, 1.0f });
+                pushEvent ({ at (i - (int) (ChordDetector::strumLagSeconds * currentFs)), Event::strum, 1.0f });
             }
             if (chords.processSample (x * gain))
-                pushEvent ({ at (i), Event::chord, (float) chords.getChord() });
+                pushEvent ({ at (i - chords.getSamplesSinceAttack()), Event::chord, (float) chords.getChord() });
         }
         if (found > 0)
             strumCount.fetch_add (found, std::memory_order_relaxed);

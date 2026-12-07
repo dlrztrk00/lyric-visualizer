@@ -108,8 +108,12 @@ void LyricVisualizerEditor::timerCallback()
     {
         // Everything waits until its audio is heard (see Processor::Event).
         LyricVisualizerProcessor::Event e;
-        while (audioProcessor.popEvent (e))
-            waiting.push_back (e);
+        bool added = false;
+        while (audioProcessor.popEvent (e)) { waiting.push_back (e); added = true; }
+        // Strums and chords are stamped back on their attack, so they can be
+        // earlier than events queued before them.
+        if (added)
+            std::stable_sort (waiting.begin(), waiting.end(), [] (const auto& x, const auto& y) { return x.atNs < y.atNs; });
         const auto now = LyricVisualizerProcessor::nowNs();
         bool strummed = false;
         while (! waiting.empty() && waiting.front().atNs <= now)

@@ -90,10 +90,18 @@ public:
     void notifyStrum() noexcept
     {
         freshFrames = 6; strumWindow = 12;                     // ~140 ms, ~280 ms
-        samplesSinceStrum = (int) (0.017 * fs);                // the strum detector fires ~17 ms after the attack
+        samplesSinceStrum = (int) (strumLagSeconds * fs);
     }
 
     int getChord() const noexcept { return chord; }
+
+    // How far back the strum's attack is, in samples, if the last change came
+    // right after one; 0 otherwise. Lets the screen place a change on the
+    // strum itself instead of on the moment it was decided (~60 ms later).
+    int getSamplesSinceAttack() const noexcept { return samplesSinceStrum < size ? samplesSinceStrum : 0; }
+
+    // The strum detector fires this long after the attack.
+    static constexpr double strumLagSeconds = 0.017;
     float getConfidence() const noexcept { return confidence; }
     const std::array<float, 12>& getChroma() const noexcept { return chroma; }
 
