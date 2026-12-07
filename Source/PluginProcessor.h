@@ -2,9 +2,9 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
-#include "OnsetDetector.h"
+#include "GuitarAnalyser.h"
 
-// Passes audio through untouched and listens: loudness (RMS/peak) and strums.
+// Passes audio through untouched and listens: loudness (RMS/peak), strums, timbre.
 // The audio thread writes the levels; the editor reads them on the message thread.
 class LyricVisualizerProcessor : public juce::AudioProcessor
 {
@@ -44,10 +44,14 @@ public:
     // value it saw, so no strum is lost between two repaints.
     uint32_t getStrumCount() const noexcept { return strumCount.load (std::memory_order_relaxed); }
 
+    // Timbre, 0 = dark / clean, 1 = bright / distorted (see GuitarAnalyser::getTone).
+    float getTone() const noexcept { return tone.load (std::memory_order_relaxed); }
+
 private:
     std::atomic<float> rms { 0.0f }, peak { 0.0f };
     std::atomic<uint32_t> strumCount { 0 };
-    OnsetDetector onsets;
+    std::atomic<float> tone { 0.0f };
+    GuitarAnalyser onsets;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LyricVisualizerProcessor)
 };

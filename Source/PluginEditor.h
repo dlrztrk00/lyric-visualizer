@@ -4,11 +4,13 @@
 #include "PluginProcessor.h"
 #include <vector>
 
-// M1 screen: a 160x90 pixel-art game scene, upscaled 4x without smoothing,
+// Screen (M2): a 160x90 pixel-art game scene, upscaled 4x without smoothing,
 // under a CRT/VHS layer. The cassette stays calm (1-2 px bounce); the world
 // around it carries the energy:
 //   loudness -> scroll speed, reel speed, hearts
 //   strum    -> spark burst, VHS tracking slip, flash, score + combo
+//   tone     -> clean: smooth and calm; distorted: jagged hills, RGB split,
+//               static, jittering rows, faster sparks
 // Polls the processor at 60 Hz; never touches the audio thread.
 class LyricVisualizerEditor : public juce::AudioProcessorEditor,
                               private juce::Timer
@@ -32,11 +34,14 @@ private:
 
     LyricVisualizerProcessor& audioProcessor;
     juce::Image scene { juce::Image::ARGB, sceneW, sceneH, true };
+    juce::Image redFringe { juce::Image::ARGB, sceneW, sceneH, true };   // RGB split layers
+    juce::Image blueFringe { juce::Image::ARGB, sceneW, sceneH, true };
     juce::Random rng;
     std::vector<Spark> sparks;
     std::vector<juce::Point<int>> stars;   // fixed random sky, generated once
 
     float    level      = 0.0f;   // 0..1, smoothed meter position (-60..0 dB)
+    float    tone       = 0.0f;   // 0..1, smoothed slowly: timbre shouldn't flicker
     float    impulse    = 0.0f;   // 1 on a strum, decays: bounce + flash
     float    tracking   = 0.0f;   // VHS slip strength, kicked by strums
     int      trackingY  = 0;      // scene row where the slip band starts
@@ -45,6 +50,7 @@ private:
     double   time       = 0.0, lastStrumTime = -10.0;
     uint32_t lastStrums = 0;
     int      score = 0, combo = 0;
+    bool     demo = false;   // LV_DEMO=1: fake input, for checking the look without a guitar
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LyricVisualizerEditor)
 };

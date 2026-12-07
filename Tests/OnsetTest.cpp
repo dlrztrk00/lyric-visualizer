@@ -1,15 +1,18 @@
-// Onset detector test.
+// Guitar analyser test.
 //
 //   onset_test              synthetic strums at known times -> hits, misses, false alarms
+//                           + timbre: the same chord clean vs distorted -> tone must rise
 //   onset_test file.wav     prints the strum times it finds in a real recording
 //
 // Exit code 0 = synthetic test passed.
 
 #include <juce_audio_formats/juce_audio_formats.h>
-#include "../Source/OnsetDetector.h"
+#include "../Source/GuitarAnalyser.h"
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include <algorithm>
+#include <cstdlib>
 
 namespace
 {
@@ -45,9 +48,11 @@ namespace
                     const auto t = (double) i / fs;
                     const auto env = std::exp (-t / 1.2);
                     if (env < 1e-4) break;
-                    // fundamental + two harmonics, so it isn't a pure sine
-                    const auto v = std::sin (2 * M_PI * f * t) + 0.5 * std::sin (4 * M_PI * f * t)
-                                 + 0.25 * std::sin (6 * M_PI * f * t);
+                    // 12 harmonics falling off as 1/n^1.3, roughly a plucked steel string;
+                    // upper harmonics die faster, as on a real guitar
+                    double v = 0.0;
+                    for (int h = 1; h <= 12; ++h)
+                        v += std::sin (2 * M_PI * f * h * t) * std::pow (h, -1.3) * std::exp (-t * 0.4 * h);
                     out[offset + i] += (float) (s.amp / 6.0 * env * v);
                 }
             }
@@ -60,7 +65,7 @@ namespace
 
     std::vector<double> detect (const float* data, size_t n, double sampleRate)
     {
-        OnsetDetector d;
+        GuitarAnalyser d;
         d.prepare (sampleRate);
         std::vector<double> found;
         for (size_t i = 0; i < n; ++i)
@@ -115,6 +120,49 @@ namespace
         return pass ? 0 : 1;
     }
 
+    struct Timbre { float tone, centroid, high; };
+
+    Timbre measureTimbre (const std::vector<float>& audio)
+    {
+        GuitarAnalyser d;
+        d.prepare (fs);
+        double tone = 0, cen = 0, flat = 0; int n = 0;
+        for (size_t i = 0; i < audio.size(); ++i)
+        {
+            d.processSample (audio[i]);
+            // sample once per hop, skipping the first 0.1 s (attack)
+            if (i > (size_t) (0.1 * fs) && i % GuitarAnalyser::hopSize == 0)
+            {
+                tone += d.getTone(); cen += d.getCentroidHz(); flat += d.getHighRatio(); ++n;
+            }
+        }
+        return { (float) (tone / n), (float) (cen / n), (float) (flat / n) };
+    }
+
+    int runTimbre()
+    {
+        // One E chord ringing for 1.5 s, at a realistic DI level.
+        const auto clean = renderStrums ({ { 0.0, 0.5f, 0 } }, 1.5);
+
+        auto dist = clean;                                  // overdrive: same tanh as DRIVE=30 in file mode
+        float peak = 1e-9f;
+        for (auto x : clean) peak = std::max (peak, std::abs (x));
+        for (auto& x : dist) x = 0.5f * std::tanh (30.0f * x / peak);
+
+        auto dark = clean;                                  // neck pickup / tone knob down: one-pole low-pass
+        float z = 0.0f;
+        for (auto& x : dark) { z += 0.08f * (x - z); x = z; }
+
+        const auto c = measureTimbre (clean), d = measureTimbre (dist), k = measureTimbre (dark);
+        std::printf ("timbre   dark:  tone %.2f  centroid %5.0f Hz  high %.4f\n", k.tone, k.centroid, k.high);
+        std::printf ("         clean: tone %.2f  centroid %5.0f Hz  high %.4f\n", c.tone, c.centroid, c.high);
+        std::printf ("         dist:  tone %.2f  centroid %5.0f Hz  high %.4f\n", d.tone, d.centroid, d.high);
+
+        const bool pass = k.tone < c.tone && d.tone > c.tone + 0.2f;
+        std::printf (pass ? "timbre PASS (dark < clean, distorted clearly above)\n" : "timbre FAIL\n");
+        return pass ? 0 : 1;
+    }
+
     int runFile (const char* path)
     {
         juce::AudioFormatManager fm;
@@ -130,14 +178,45 @@ namespace
             for (int i = 0; i < buf.getNumSamples(); ++i)
                 mono[(size_t) i] += buf.getSample (ch, i) / (float) buf.getNumChannels();
 
+        // DRIVE=n runs the take through tanh overdrive first (for calibration).
+        if (const char* drive = std::getenv ("DRIVE"))
+        {
+            const auto g = (float) std::atof (drive);
+            float peak = 1e-9f;
+            for (auto x : mono) peak = std::max (peak, std::abs (x));
+            for (auto& x : mono) x = 0.5f * std::tanh (g * x / peak);
+        }
+
         const auto found = detect (mono.data(), mono.size(), reader->sampleRate);
-        for (auto t : found) std::printf ("%.3f\n", t);
+        if (std::getenv ("ONSET_TIMES") != nullptr)
+            for (auto t : found) std::printf ("%.3f\n", t);
         std::printf ("%d strums in %.1f s\n", (int) found.size(), mono.size() / reader->sampleRate);
+
+        // Timbre: median over frames with signal, so silences and attacks don't skew it.
+        GuitarAnalyser d;
+        d.prepare (reader->sampleRate);
+        std::vector<float> cen, flat, tone;
+        double e = 0; size_t k = 0;
+        for (size_t i = 0; i < mono.size(); ++i)
+        {
+            d.processSample (mono[i]);
+            e += (double) mono[i] * mono[i];
+            if (++k == GuitarAnalyser::hopSize)
+            {
+                if (std::sqrt (e / k) > 0.003) { cen.push_back (d.getCentroidHz()); flat.push_back (d.getHighRatio()); tone.push_back (d.getTone()); }
+                e = 0; k = 0;
+            }
+        }
+        const auto median = [] (std::vector<float> v) { if (v.empty()) return 0.0f; std::nth_element (v.begin(), v.begin() + (long) v.size() / 2, v.end()); return v[v.size() / 2]; };
+        std::printf ("timbre: tone %.2f  centroid %5.0f Hz  high %.4f\n", median (tone), median (cen), median (flat));
         return 0;
     }
 }
 
 int main (int argc, char** argv)
 {
-    return argc > 1 ? runFile (argv[1]) : runSynthetic();
+    if (argc > 1) return runFile (argv[1]);
+    const auto strums = runSynthetic();
+    const auto timbre = runTimbre();
+    return strums | timbre;
 }

@@ -61,6 +61,7 @@ void LyricVisualizerProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         }
         if (found > 0)
             strumCount.fetch_add (found, std::memory_order_relaxed);
+        tone.store (onsets.getTone(), std::memory_order_relaxed);
     }
 }
 

@@ -35,6 +35,7 @@ LyricVisualizerEditor::LyricVisualizerEditor (LyricVisualizerProcessor& p)
     : AudioProcessorEditor (&p), audioProcessor (p)
 {
     lastStrums = audioProcessor.getStrumCount();
+    demo = juce::SystemStats::getEnvironmentVariable ("LV_DEMO", {}).isNotEmpty();
     sparks.reserve (256);
 
     juce::Random starRng (1993);
@@ -64,7 +65,7 @@ void LyricVisualizerEditor::onStrum()
     for (int i = 0; i < n && sparks.size() < 256; ++i)
     {
         const auto a = rng.nextFloat() * juce::MathConstants<float>::twoPi;
-        const auto s = 0.4f + rng.nextFloat() * (0.6f + level * 1.4f);
+        const auto s = (0.4f + rng.nextFloat() * (0.6f + level * 1.4f)) * (1.0f + tone * 1.2f);   // dirtier = wilder
         sparks.push_back ({ 44.0f, (float) groundY - 14.0f, std::cos (a) * s, std::sin (a) * s - 0.6f, 1.0f });
     }
 }
@@ -73,13 +74,25 @@ void LyricVisualizerEditor::timerCallback()
 {
     time += 1.0 / 60.0;
 
-    level = juce::jmax (toMeter (audioProcessor.getRms()), level * 0.92f);
-
-    const auto strums = audioProcessor.getStrumCount();
-    if (strums != lastStrums)
+    if (demo)
     {
-        lastStrums = strums;
-        onStrum();
+        // Strum every 0.5 s; tone sweeps clean -> fuzz -> clean over 12 s.
+        const auto phase = std::fmod (time, 12.0) / 12.0;
+        tone  = (float) (0.5 - 0.5 * std::cos (phase * juce::MathConstants<double>::twoPi));
+        level = juce::jmax (0.75f, level * 0.92f);
+        if (time - lastStrumTime >= 0.5) onStrum();
+    }
+    else
+    {
+        level = juce::jmax (toMeter (audioProcessor.getRms()), level * 0.92f);
+        tone += (audioProcessor.getTone() - tone) * 0.06f;   // ~0.3 s to settle
+
+        const auto strums = audioProcessor.getStrumCount();
+        if (strums != lastStrums)
+        {
+            lastStrums = strums;
+            onStrum();
+        }
     }
     if (time - lastStrumTime > 1.5) combo = 0;
 
@@ -126,13 +139,16 @@ void LyricVisualizerEditor::drawScene()
     for (int x = 0; x < sceneW; ++x)
     {
         const auto u = (float) x + scroll * 0.3f;
-        const auto h = 16.0f + std::sin (u * 0.05f) * 7.0f + std::sin (u * 0.13f) * 3.0f;
+        // Clean: smooth rolling hills. Distorted: a jagged ridge grows on top.
+        const auto jag = std::sin (u * 1.7f) * std::sin (u * 0.9f) * tone * 4.0f;
+        const auto h = 16.0f + std::sin (u * 0.05f) * 7.0f + std::sin (u * 0.13f) * 3.0f + jag;
         px (x, groundY - (int) h, 1, (int) h, farHills);
     }
     for (int x = 0; x < sceneW; ++x)
     {
         const auto u = (float) x + scroll * 0.7f;
-        const auto h = 6.0f + std::abs (std::sin (u * 0.08f)) * 7.0f;
+        const auto jag = std::abs (std::sin (u * 2.3f)) * tone * 3.0f;
+        const auto h = 6.0f + std::abs (std::sin (u * 0.08f)) * 7.0f + jag;
         px (x, groundY - (int) h, 1, (int) h, nearHills);
     }
 
@@ -196,11 +212,48 @@ void LyricVisualizerEditor::drawHud (juce::Graphics& g) const
     shadowText ("SCORE " + juce::String (score).paddedLeft ('0', 6), 16, 10, juce::Colours::white);
     if (combo > 1)
         shadowText ("x" + juce::String (combo) + " COMBO", 16, 40, juce::Colour (0xff3de08a));
+
+    // Tone, like a game's status: under the hearts.
+    const auto [word, colour] = tone < 0.33f ? std::pair { "CLEAN",  juce::Colour (0xff3dc8e0) }
+                              : tone < 0.55f ? std::pair { "CRUNCH", juce::Colour (0xffffc23d) }
+                                             : std::pair { "FUZZ",   juce::Colour (0xffff3355) };
+    g.setColour (juce::Colours::black);
+    g.drawText (word, getWidth() - 203, 49, 180, 26, juce::Justification::right);
+    g.setColour (colour);
+    g.drawText (word, getWidth() - 206, 46, 180, 26, juce::Justification::right);
 }
 
 void LyricVisualizerEditor::drawCrt (juce::Graphics& g)
 {
     const auto w = getWidth(), h = getHeight();
+
+    // RGB split: red and blue ghosts of the scene pulled apart. Grows with grit,
+    // kicks on a strum.
+    const int split = juce::roundToInt (tone * 10.0f + impulse * 4.0f);
+    if (split > 1)
+    {
+        const juce::Image::BitmapData src (scene, juce::Image::BitmapData::readOnly);
+        juce::Image::BitmapData r (redFringe, juce::Image::BitmapData::writeOnly);
+        juce::Image::BitmapData b (blueFringe, juce::Image::BitmapData::writeOnly);
+        for (int y = 0; y < sceneH; ++y)
+            for (int x = 0; x < sceneW; ++x)
+            {
+                const auto c = src.getPixelColour (x, y);
+                r.setPixelColour (x, y, juce::Colour (c.getRed(), (juce::uint8) 0, (juce::uint8) 0, (juce::uint8) (c.getRed() / 2)));
+                b.setPixelColour (x, y, juce::Colour ((juce::uint8) 0, (juce::uint8) 0, c.getBlue(), (juce::uint8) (c.getBlue() / 2)));
+            }
+        g.drawImage (redFringe,  -split, 0, w, h, 0, 0, sceneW, sceneH);
+        g.drawImage (blueFringe,  split, 0, w, h, 0, 0, sceneW, sceneH);
+    }
+
+    // Distorted tone: random rows jitter sideways, like a weak signal.
+    const int jitterRows = juce::roundToInt (juce::jmax (0.0f, tone - 0.35f) * 40.0f);
+    for (int i = 0; i < jitterRows; ++i)
+    {
+        const int row = rng.nextInt (sceneH);
+        const int dx  = (rng.nextBool() ? 1 : -1) * (1 + rng.nextInt (2)) * scale;
+        g.drawImage (scene, dx, row * scale, w, scale, 0, row, sceneW, 1);
+    }
 
     // VHS tracking: one horizontal band slips sideways on a strum.
     if (tracking > 0.03f)
@@ -213,7 +266,7 @@ void LyricVisualizerEditor::drawCrt (juce::Graphics& g)
     }
 
     // Static: a little always, more right after a strum.
-    const int specks = 60 + juce::roundToInt (impulse * 300.0f);
+    const int specks = 60 + juce::roundToInt (tone * 500.0f + impulse * 300.0f);
     for (int i = 0; i < specks; ++i)
     {
         g.setColour (juce::Colours::white.withAlpha (0.15f + rng.nextFloat() * 0.25f));

@@ -6,28 +6,46 @@ react to the guitar: chords pick the colour, loudness sets the size, strums
 make them bounce, and tone shapes the texture. The look is a 90s TV and a
 pixel-art game, with a cassette tape as the character.
 
-## Status: M1, loudness and strums
+## Status: M2, timbre
 
 What works now:
 - Loads in Logic as an audio effect (`aufx`). Audio passes through untouched.
 - **Strum detection:** spectral flux on log-compressed magnitudes, with an
   adaptive threshold and peak picking (1024-point FFT, 256-sample hop, 80 ms
   refractory). Synthetic test: 28/28 strums, no false alarms, worst lag 17 ms.
+- **Timbre ("tone", 0 = dark/clean, 1 = bright/distorted):** half spectral
+  centroid, half the share of energy above 1.5 kHz, both on log scales,
+  computed in the same FFT frame. Calibrated on Logic's guitar samples, clean
+  (0.16–0.34) and through tanh overdrive (0.46–0.70).
 - **The screen:** a 160x90 pixel-art game scene upscaled 4x, under a CRT/VHS
   layer. The cassette stays calm: its reels spin with loudness, and each strum
   gives a 1–2 pixel bounce. The world carries the energy instead:
   - loudness → how fast the hills and ground scroll (parallax), and the hearts
   - each strum → a spark burst (bigger when harder), a VHS tracking slip, a
     flash of static, and score + combo in the HUD
+  - tone → clean is smooth and calm; distorted grows jagged ridges on the
+    hills, splits red from blue, jitters rows, adds static and speeds up the
+    sparks. The HUD reads CLEAN / CRUNCH / FUZZ.
   - always on: scanlines, curved-tube vignette, light static
 
-Next: M2, where timbre (spectral centroid) drives texture and motion.
+Next: M3, where chords (chroma) set the palette.
 
-## Test the strum detector
+## Demo mode
+
+To check the look without a guitar, launch the Standalone with `LV_DEMO=1`:
+it strums every 0.5 s and sweeps tone from clean to fuzz and back over 12 s.
 
 ```bash
-build/onset_test_artefacts/Release/onset_test            # synthetic strums -> PASS/FAIL
-build/onset_test_artefacts/Release/onset_test take.wav   # strum times in a real take
+open --env LV_DEMO=1 "build/LyricVisualizer_artefacts/Release/Standalone/Lyric Visualizer.app"
+```
+
+## Test the analyser
+
+```bash
+build/onset_test_artefacts/Release/onset_test                 # synthetic strums + clean/dark/distorted timbre -> PASS/FAIL
+build/onset_test_artefacts/Release/onset_test take.wav        # strum count + median timbre of a real take
+DRIVE=30 build/onset_test_artefacts/Release/onset_test take.wav   # same, through tanh overdrive first
+ONSET_TIMES=1 build/onset_test_artefacts/Release/onset_test take.wav   # also print every strum time
 ```
 
 ## Build
