@@ -6,12 +6,32 @@ LyricVisualizerProcessor::LyricVisualizerProcessor()
                           .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
+    addParameter (chordDelayMs = new juce::AudioParameterFloat (
+        juce::ParameterID { "chordDelay", 1 }, "Chord delay",
+        juce::NormalisableRange<float> (0.0f, 200.0f, 1.0f), 20.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("ms")));
+}
+
+void LyricVisualizerProcessor::getStateInformation (juce::MemoryBlock& dest)
+{
+    juce::XmlElement xml ("LyricVisualizer");
+    xml.setAttribute ("chordDelay", (double) chordDelayMs->get());
+    copyXmlToBinary (xml, dest);
+}
+
+void LyricVisualizerProcessor::setStateInformation (const void* data, int size)
+{
+    if (auto xml = getXmlFromBinary (data, size))
+        *chordDelayMs = (float) xml->getDoubleAttribute ("chordDelay", chordDelayMs->get());
 }
 
 void LyricVisualizerProcessor::prepareToPlay (double sampleRate, int)
 {
     onsets.prepare (sampleRate);
     chords.prepare (sampleRate);
+    currentFs = sampleRate;
+    pendingChord = -1; pendingLeft = 0;
+    chord.store (-1);
     rms.store (0.0f);
     peak.store (0.0f);
 }
@@ -52,6 +72,8 @@ void LyricVisualizerProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     {
         const auto gain = 1.0f / (float) numIn;
         uint32_t found = 0;
+        const auto delaySamples = (int) (chordDelayMs->get() * 0.001 * currentFs);
+        int shown = chord.load (std::memory_order_relaxed);
         for (int i = 0; i < n; ++i)
         {
             float x = 0.0f;
@@ -63,11 +85,17 @@ void LyricVisualizerProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
                 chords.notifyStrum();
             }
             chords.processSample (x * gain);
+
+            // Show a new chord only after the delay.
+            const auto c = chords.getChord();
+            if (c != pendingChord) { pendingChord = c; pendingLeft = delaySamples; }
+            if (pendingLeft > 0) --pendingLeft;
+            if (pendingLeft == 0) shown = pendingChord;
         }
         if (found > 0)
             strumCount.fetch_add (found, std::memory_order_relaxed);
         tone.store (onsets.getTone(), std::memory_order_relaxed);
-        chord.store (chords.getChord(), std::memory_order_relaxed);
+        chord.store (shown, std::memory_order_relaxed);
     }
 }
 

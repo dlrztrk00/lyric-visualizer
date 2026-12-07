@@ -49,6 +49,15 @@ What works now:
 
 Next: M4, the lyric editor, synced to the Logic playhead.
 
+## Sync: Chord delay
+
+The detector names a chord ~60 ms after the strum, which can be *ahead* of
+what you hear: Logic processes recorded tracks ahead of playback, and the
+audio interface's output buffer delays the sound. **Chord delay** (0–200 ms,
+default 20) holds each new chord back before the screen shows it. In Logic:
+the plugin window's View menu → Controls, set it until the colour lands on the
+strum, then back to Editor. It's saved with the project.
+
 ## Demo mode
 
 To check the look without a guitar, launch the Standalone with `LV_DEMO=1`:

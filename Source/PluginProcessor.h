@@ -34,8 +34,8 @@ public:
     const juce::String getProgramName (int) override { return {}; }
     void changeProgramName (int, const juce::String&) override {}
 
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
 
     // Linear gain, 0..1+. Safe to call from any thread.
     float getRms() const noexcept  { return rms.load (std::memory_order_relaxed); }
@@ -56,6 +56,15 @@ private:
     std::atomic<uint32_t> strumCount { 0 };
     std::atomic<float> tone { 0.0f };
     std::atomic<int> chord { -1 };
+
+    // How long the screen waits before showing a new chord. The detector
+    // decides ~60 ms after a strum, which can be ahead of what you hear: Logic
+    // processes playback ahead of time, and the interface's output buffer
+    // delays the sound. The right value depends on the setup, so it's a knob.
+    juce::AudioParameterFloat* chordDelayMs = nullptr;
+    int pendingChord = -1, pendingLeft = 0;
+    double currentFs = 44100.0;
+
     GuitarAnalyser onsets;
     ChordDetector chords;
 
