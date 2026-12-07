@@ -58,7 +58,10 @@ void LyricVisualizerProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             for (auto ch = 0; ch < numIn; ++ch)
                 x += buffer.getSample (ch, i);
             if (onsets.processSample (x * gain))
+            {
                 ++found;
+                chords.notifyStrum();
+            }
             chords.processSample (x * gain);
         }
         if (found > 0)

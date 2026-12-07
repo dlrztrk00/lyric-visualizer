@@ -20,9 +20,13 @@ What works now:
 - **Chords:** their own 8192-point FFT (5.4 Hz bins, so the low strings'
   semitones separate), folded into a 12-bin chroma between 100 Hz and 5 kHz,
   matched against 24 major/minor templates that include each note's first six
-  harmonics. A new chord has to win ~140 ms in a row. Synthetic test: ten real
-  voicings (open E A D G Am Em Dm C, barre F and Bm) named 10/10 clean and 10/10
-  overdriven.
+  harmonics. A new chord takes over when it beats the current one by a small
+  margin: within ~90 ms right after a strum (when chords really change), only
+  after ~370 ms of agreement otherwise (between strums it's usually flicker).
+  Tests: ten real voicings (open E A D G Am Em Dm C, barre F and Bm) named 10/10
+  clean and overdriven; C G Am F through reverb and hiss, with detuned,
+  inharmonic strings that score like real guitar, followed 99% of the time,
+  slowest change 534 ms.
 - **The screen:** a 160x90 pixel-art game scene upscaled 4x, under a CRT/VHS
   layer. The cassette stays calm: its reels spin with loudness, and each strum
   gives a 1–2 pixel bounce. The world carries the energy instead:

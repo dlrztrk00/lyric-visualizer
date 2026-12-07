@@ -37,8 +37,15 @@ namespace
         { "Bm", 12 + 11,{ 123.47, 185.0, 246.94, 293.66, 369.99 } },           // x24432 barre
     };
 
+    // Realism for the chord tests: real strings are slightly out of tune and
+    // inharmonic (overtones run sharp), and a real chord rings over a body and
+    // room that the templates know nothing about. Off for the strum/timbre tests.
+    bool realistic = false;
+
     std::vector<float> renderStrums (const std::vector<Strum>& strums, double seconds)
     {
+        std::mt19937 tuneRng (3);
+        std::uniform_real_distribution<double> cents (-12.0, 12.0);
         std::vector<float> out ((size_t) (seconds * fs), 0.0f);
         std::mt19937 rng (7);
         std::normal_distribution<float> noise (0.0f, 1.0f);
@@ -53,7 +60,8 @@ namespace
             {
                 // Strings enter one after another over ~15 ms, like a real downstroke.
                 const auto offset = start + (size_t) ((double) str * 0.003 * fs);
-                const auto f = strings[str];
+                const auto f = strings[str] * (realistic ? std::pow (2.0, cents (tuneRng) / 1200.0) : 1.0);
+                const auto B = realistic ? 0.0004 : 0.0;   // inharmonicity
                 for (size_t i = 0; offset + i < out.size(); ++i)
                 {
                     const auto t = (double) i / fs;
@@ -63,7 +71,8 @@ namespace
                     // upper harmonics die faster, as on a real guitar
                     double v = 0.0;
                     for (int h = 1; h <= 12; ++h)
-                        v += std::sin (2 * M_PI * f * h * t) * std::pow (h, -1.3) * std::exp (-t * 0.4 * h);
+                        v += std::sin (2 * M_PI * f * h * std::sqrt (1.0 + B * h * h) * t) * std::pow (h, -1.3) * std::exp (-t * 0.4 * h)
+                           * (realistic ? 0.5 + 0.5 * std::sin (h * 1.7 + (double) str) : 1.0);   // pickup/body comb: uneven harmonics
                     out[offset + i] += (float) (s.amp / 6.0 * env * v);
                 }
             }
@@ -206,6 +215,87 @@ namespace
         return pass ? 0 : 1;
     }
 
+    // Cheap room reverb: four feedback combs + an allpass (Schroeder).
+    std::vector<float> addReverb (const std::vector<float>& in, float wet)
+    {
+        std::vector<float> out (in.size(), 0.0f);
+        const int combs[] = { 1557, 1617, 1491, 1422 };
+        for (int d : combs)
+        {
+            std::vector<float> buf ((size_t) d, 0.0f);
+            size_t k = 0;
+            for (size_t i = 0; i < in.size(); ++i)
+            {
+                const auto y = buf[k];
+                buf[k] = in[i] + y * 0.84f;
+                k = (k + 1) % buf.size();
+                out[i] += y * 0.25f;
+            }
+        }
+        std::vector<float> ap (556, 0.0f);
+        size_t k = 0;
+        for (auto& x : out)
+        {
+            const auto b = ap[k];
+            const auto y = -x + b;
+            ap[k] = x + b * 0.5f;
+            k = (k + 1) % ap.size();
+            x = y;
+        }
+        for (size_t i = 0; i < in.size(); ++i) out[i] = in[i] * (1.0f - wet) + out[i] * wet;
+        return out;
+    }
+
+    // A progression strummed every 0.5 s, 2 s per chord, through reverb and noise:
+    // the detector has to follow every change. Index into `chords`.
+    int runProgression()
+    {
+        const int prog[] = { 7, 3, 4, 8, 7, 3, 4, 8 };   // C G Am F, twice
+        std::vector<Strum> strums;
+        for (int c = 0; c < 8; ++c)
+            for (int k = 0; k < 4; ++k)
+                strums.push_back ({ 0.2 + 2.0 * c + 0.5 * k, k == 0 ? 0.5f : 0.3f, prog[c] });
+        realistic = true;
+        auto audio = addReverb (renderStrums (strums, 16.5), 0.45f);
+        realistic = false;
+
+        std::mt19937 rng (11);
+        std::normal_distribution<float> noise (0.0f, 0.01f);   // -40 dB hiss
+        for (auto& x : audio) x += noise (rng);
+
+        ChordDetector d;
+        d.prepare (fs);
+        GuitarAnalyser strumsSeen;   // wired exactly as in the plugin
+        strumsSeen.prepare (fs);
+        int right = 0, total = 0;
+        std::vector<float> conf;
+        double worstLatency = 0.0;
+        std::vector<double> firstRight (8, -1.0);
+        for (size_t i = 0; i < audio.size(); ++i)
+        {
+            if (strumsSeen.processSample (audio[i])) d.notifyStrum();
+            d.processSample (audio[i]);
+            const auto t = (double) i / fs;
+            const auto seg = juce::jlimit (0, 7, (int) ((t - 0.2) / 2.0));
+            const auto expected = chords[(size_t) prog[seg]].expected;
+            if (d.getChord() == expected && firstRight[(size_t) seg] < 0 && t >= 0.2 + 2.0 * seg)
+                firstRight[(size_t) seg] = t - (0.2 + 2.0 * seg);
+            // score the time after the first 0.4 s of each chord
+            if (i % 512 == 0 && t > 0.2 + 2.0 * seg + 0.4) { ++total; right += d.getChord() == expected; }
+            if (i % 2048 == 0 && d.getConfidence() > 0.0f) conf.push_back (d.getConfidence());
+        }
+        bool allFound = true;
+        for (auto f : firstRight) { allFound &= f >= 0; worstLatency = std::max (worstLatency, f); }
+        const auto pct = 100 * right / juce::jmax (1, total);
+        std::sort (conf.begin(), conf.end());
+        std::printf ("progression confidence p50 %.2f (real guitar measured ~0.67)\n", conf[conf.size() / 2]);
+        std::printf ("progression (C G Am F x2, reverb + hiss): %d%% of the time right, every change found: %s, slowest change %.0f ms\n",
+                     pct, allFound ? "yes" : "NO", worstLatency * 1000.0);
+        const bool pass = allFound && pct >= 90 && worstLatency < 0.6;
+        std::printf (pass ? "progression PASS\n" : "progression FAIL\n");
+        return pass ? 0 : 1;
+    }
+
     int runFile (const char* path)
     {
         juce::AudioFormatManager fm;
@@ -258,9 +348,18 @@ namespace
         {
             ChordDetector cd;
             cd.prepare (reader->sampleRate);
+            std::vector<float> conf;
             for (size_t i = 0; i < mono.size(); ++i)
+            {
                 if (cd.processSample (mono[i]))
                     std::printf ("  %7.2f s  %s\n", (double) i / reader->sampleRate, ChordDetector::chordName (cd.getChord()).toRawUTF8());
+                if (i % 2048 == 0 && cd.getConfidence() > 0.0f) conf.push_back (cd.getConfidence());
+            }
+            std::sort (conf.begin(), conf.end());
+            if (! conf.empty())
+                std::printf ("confidence: p10 %.2f  p50 %.2f  p90 %.2f  (frames above 0.7: %d%%)\n",
+                             conf[conf.size() / 10], conf[conf.size() / 2], conf[conf.size() * 9 / 10],
+                             (int) (100 * std::count_if (conf.begin(), conf.end(), [] (float c) { return c > 0.7f; }) / (long) conf.size()));
         }
         return 0;
     }
@@ -272,5 +371,6 @@ int main (int argc, char** argv)
     const auto strums = runSynthetic();
     const auto timbre = runTimbre();
     const auto chordsOk = runChords();
-    return strums | timbre | chordsOk;
+    const auto progression = runProgression();
+    return strums | timbre | chordsOk | progression;
 }

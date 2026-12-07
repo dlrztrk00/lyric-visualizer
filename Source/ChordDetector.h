@@ -51,6 +51,7 @@ public:
 
     void reset()
     {
+        freshFrames = strumWindow = 0;
         std::fill (ring.begin(), ring.end(), 0.0f);
         chroma.fill (0.0f);
         writePos = sinceHop = 0;
@@ -68,6 +69,11 @@ public:
         sinceHop = 0;
         return analyseFrame();
     }
+
+    // Call when the strum detector fires. A strum is exactly when a chord change
+    // happens, so for the next few frames: forget the old chord's smoothing
+    // history and confirm a new chord after 2 frames instead of 3.
+    void notifyStrum() noexcept { freshFrames = 3; strumWindow = 6; }
 
     int getChord() const noexcept { return chord; }
     float getConfidence() const noexcept { return confidence; }
@@ -123,31 +129,43 @@ private:
 
         float peak = 1e-9f;
         for (auto v : raw) peak = juce::jmax (peak, v);
+        const bool fresh = freshFrames > 0;
+        const auto keep  = fresh ? 0.0f : 0.6f;   // smooth over ~3 frames, except right after a strum
         for (size_t i = 0; i < 12; ++i)
-            chroma[i] = 0.6f * chroma[i] + 0.4f * (raw[i] / peak);   // smooth over ~3 frames
+            chroma[i] = keep * chroma[i] + (1.0f - keep) * (raw[i] / peak);
+        if (fresh) --freshFrames;
+        if (strumWindow > 0) --strumWindow;
 
         float cnorm = 0.0f;
         for (auto v : chroma) cnorm += v * v;
         cnorm = std::sqrt (cnorm) + 1e-9f;
 
         int best = -1;
-        float bestScore = 0.0f;
+        float bestScore = 0.0f, currentScore = 0.0f;
         for (int c = 0; c < 24; ++c)
         {
             float dot = 0.0f;
             for (size_t i = 0; i < 12; ++i) dot += chroma[i] * templates[(size_t) c][i];
             const auto score = dot / cnorm;
             if (score > bestScore) { bestScore = score; best = c; }
+            if (c == chord) currentScore = score;
         }
         confidence = bestScore;
 
-        // A new chord must win 3 frames in a row (~140 ms) and match reasonably.
-        if (best != chord && bestScore > 0.7f)
+        // Relative, not absolute: on real guitar (amp, reverb, buzz) the best
+        // match typically scores 0.6-0.75, so a fixed bar like 0.7 blocks most
+        // changes. A new chord takes over when it beats the current one by a
+        // small margin, above a low floor, for some frames in a row:
+        //   - 2 frames (~90 ms) right after a strum: that's when chords change
+        //   - 8 frames (~370 ms) otherwise: between strums a "change" is
+        //     usually flicker (D/Dm, A/Am, F/Dm on a ringing chord)
+        const bool better = best != chord && bestScore > minScore && bestScore - currentScore > margin;
+        if (better)
         {
             if (best == candidate) ++candidateFrames;
             else { candidate = best; candidateFrames = 1; }
 
-            if (candidateFrames >= 3)
+            if (candidateFrames >= (strumWindow > 0 ? 2 : 8))
             {
                 chord = best;
                 candidateFrames = 0;
@@ -162,6 +180,8 @@ private:
         return false;
     }
 
+    static constexpr float minScore = 0.5f, margin = 0.02f;
+
     std::unique_ptr<juce::dsp::FFT> fft;
     double fs = 44100.0;
     int order = 13, size = 8192, hop = 2048, binLo = 1, binHi = 1;
@@ -170,6 +190,7 @@ private:
     std::array<std::array<float, 12>, 24> templates {};
     std::array<float, 12> chroma {};
     int writePos = 0, sinceHop = 0;
-    int chord = -1, candidate = -1, candidateFrames = 0;
+    int chord = -1, candidate = -1, candidateFrames = 0, freshFrames = 0;
+    int strumWindow = 0;   // frames left in which a strum-backed change needs only 2 frames
     float confidence = 0.0f;
 };
