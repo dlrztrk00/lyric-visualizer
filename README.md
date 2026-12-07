@@ -18,13 +18,22 @@ Next: M1, where loudness and strum detection drive the first visual.
 
 Requires CMake and the Xcode toolchain. JUCE 8.0.15 is fetched automatically.
 
+Command line:
+
 ```bash
 cmake -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-`-G Xcode` also works, but only after Xcode's first-launch components are
-installed (`sudo xcodebuild -runFirstLaunch`). Makefiles don't need them.
+Xcode project (open `build-xcode/LyricVisualizer.xcodeproj` to debug):
+
+```bash
+cmake -B build-xcode -G Xcode
+cmake --build build-xcode --config Release
+```
+
+On a fresh Mac, the Xcode generator needs Xcode's first-launch components first:
+`sudo xcodebuild -runFirstLaunch`.
 
 The AU and VST3 are copied into `~/Library/Audio/Plug-Ins/` on build.
 
