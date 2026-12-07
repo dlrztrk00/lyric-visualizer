@@ -65,9 +65,15 @@ public:
         int64_t atNs;
         Type type;
         float value;
+        int64_t decidedNs = 0;   // sync log: when the audio thread saw it
+        int32_t blockSize = 0;
+        int32_t playbackMode = 0;
     };
 
     static int64_t nowNs() noexcept;
+
+    // 0 Live (no added delay), 1 Playback (lookahead; see processBlock).
+    juce::AudioParameterChoice& getModeParameter() noexcept { return *mode; }
 
     // Message thread: takes the next waiting event. False when none.
     bool popEvent (Event&) noexcept;
@@ -82,6 +88,14 @@ private:
     // later by this much (0-500 ms), for setups where it still runs early.
     juce::AudioParameterFloat* visualDelayMs = nullptr;
     double currentFs = 44100.0;
+
+    juce::AudioParameterChoice* mode = nullptr;   // 0 Live, 1 Playback
+    static constexpr double lookaheadSeconds = 0.75;   // > the slowest decision (~600 ms between strums)
+    int lookaheadSamples = 0, delayPos = 0;
+    juce::AudioBuffer<float> delayLine;
+    bool playbackActive = false;
+    int64_t samplesSeen = 0;
+    double clockOrigin = -1.0e18;
 
     void pushEvent (const Event&) noexcept;
     juce::AbstractFifo fifo { 4096 };

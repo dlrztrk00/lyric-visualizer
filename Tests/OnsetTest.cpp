@@ -272,17 +272,25 @@ namespace
         d.prepare (fs);
         GuitarAnalyser strumsSeen;   // wired exactly as in the plugin
         strumsSeen.prepare (fs);
-        int right = 0, total = 0, reported = 0;
+        int right = 0, total = 0, reported = 0, stamps = 0;
+        double stampErrSum = 0.0, stampErrMax = 0.0;
         std::vector<float> conf;
         double worstLatency = 0.0;
         std::vector<double> firstRight (8, -1.0);
         for (size_t i = 0; i < audio.size(); ++i)
         {
-            if (strumsSeen.processSample (audio[i])) d.notifyStrum();
-            if (d.processSample (audio[i])) ++reported;
+            if (strumsSeen.processSample (audio[i]) && std::getenv ("NO_STRUMS") == nullptr) d.notifyStrum();
+            const bool changed = d.processSample (audio[i]);
+            if (changed) ++reported;
             const auto t = (double) i / fs;
             const auto seg = juce::jlimit (0, 7, (int) ((t - 0.2) / 2.0));
             const auto expected = chords[(size_t) prog[seg]].expected;
+            // Playback mode places a change at t - lookback: how close to the real change?
+            if (changed && d.getChord() == expected)
+            {
+                const auto signedErr = t - d.getSamplesSinceAttack() / fs - (0.2 + 2.0 * seg); const auto err = std::abs (signedErr); if (std::getenv ("STAMPS")) std::printf ("  stamp %+.0f ms\n", signedErr * 1000.0);
+                if (err < 0.9) { stampErrSum += err; stampErrMax = std::max (stampErrMax, err); ++stamps; }
+            }
             if (d.getChord() == expected && firstRight[(size_t) seg] < 0 && t >= 0.2 + 2.0 * seg)
                 firstRight[(size_t) seg] = t - (0.2 + 2.0 * seg);
             // score the time after the first 0.4 s of each chord
@@ -300,6 +308,8 @@ namespace
         std::printf ("progression confidence p50 %.2f (real guitar measured ~0.67)\n", conf[conf.size() / 2]);
         std::printf ("progression (C G Am F x2, reverb + hiss): %d%% of the time right, every change found: %s, average change %.0f ms, slowest %.0f ms, wrong flashes %d\n",
                      pct, allFound ? "yes" : "NO", sumLatency / 8.0 * 1000.0, worstLatency * 1000.0, juce::jmax (0, reported - 8));
+        std::printf ("progression placed on the change (Playback mode): average off %.0f ms, worst %.0f ms\n",
+                     stampErrSum / juce::jmax (1, stamps) * 1000.0, stampErrMax * 1000.0);
         const bool pass = allFound && pct >= 90 && worstLatency < 0.6;
         std::printf (pass ? "progression PASS\n" : "progression FAIL\n");
         return pass ? 0 : 1;
@@ -325,7 +335,7 @@ namespace
                 GuitarAnalyser a; a.prepare (fs);
                 for (size_t i = 0; i < audio.size(); ++i)
                 {
-                    if (a.processSample (audio[i])) d.notifyStrum();
+                    if (a.processSample (audio[i]) && std::getenv ("NO_STRUMS") == nullptr) d.notifyStrum();
                     d.processSample (audio[i]);
                     if (i % 512 == 0 && (double) i / fs > 0.45)
                     {

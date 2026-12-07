@@ -95,10 +95,13 @@ public:
 
     int getChord() const noexcept { return chord; }
 
-    // How far back the strum's attack is, in samples, if the last change came
-    // right after one; 0 otherwise. Lets the screen place a change on the
-    // strum itself instead of on the moment it was decided (~60 ms later).
-    int getSamplesSinceAttack() const noexcept { return samplesSinceStrum < size ? samplesSinceStrum : 0; }
+    // How far back the last change most likely began, in samples: the strum's
+    // attack when it came right after one; otherwise the first frame that
+    // agreed on it, minus one window (measured 2026-12-07 on the progression
+    // without strums: half a window placed changes ~90 ms late; a full one
+    // within about +-100 ms). Lets Playback mode place a change where it
+    // happened, not where it was decided (60-600 ms later).
+    int getSamplesSinceAttack() const noexcept { return lastChangeLookback; }
 
     // The strum detector fires this long after the attack.
     static constexpr double strumLagSeconds = 0.017;
@@ -226,6 +229,8 @@ private:
             const bool clear = bestScore - secondScore > clearLead;
             if (candidateFrames >= (strumWindow > 0 ? (clear ? 1 : 2) : 16))
             {
+                lastChangeLookback = postStrum ? samplesSinceStrum
+                                               : (candidateFrames - 1) * hop + size;
                 chord = best;
                 candidateFrames = 0;
                 return true;
@@ -262,4 +267,5 @@ private:
     int strumWindow = 0;               // frames left in which a strum-backed change needs only 2 frames
     int samplesSinceStrum = 1 << 30;   // >= size: no recent strum, use the full window
     float confidence = 0.0f;
+    int lastChangeLookback = 0;
 };

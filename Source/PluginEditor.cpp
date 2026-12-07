@@ -85,6 +85,24 @@ void LyricVisualizerEditor::onStrum()
     }
 }
 
+// Sync diagnostics: when each strum/chord was decided, where it was placed and
+// when it reached the screen. Off unless ~/Library/Logs/LyricVisualizer-sync.log
+// exists (touch it to turn logging on, delete it to turn it off).
+void LyricVisualizerEditor::syncLog (const LyricVisualizerProcessor::Event& ev, int64_t now)
+{
+    static const auto file = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+                                 .getChildFile ("Library/Logs/LyricVisualizer-sync.log");
+    if (! file.existsAsFile() || file.getSize() > 2'000'000) return;   // on only while the file exists
+    const auto ms = [] (int64_t ns) { return juce::String ((double) ns / 1.0e6, 1); };
+    file.appendText (juce::String (ev.type == LyricVisualizerProcessor::Event::chord ? "chord " + ChordDetector::chordName ((int) ev.value) : "strum")
+                     + "  playback=" + juce::String (ev.playbackMode)
+                     + "  block=" + juce::String (ev.blockSize)
+                     + "  stamp-decided=" + ms (ev.atNs - ev.decidedNs) + "ms"
+                     + "  shown-stamp=" + ms (now - ev.atNs) + "ms"
+                     + "  shown-decided=" + ms (now - ev.decidedNs) + "ms"
+                     + "  t=" + ms (now) + "\n");
+}
+
 void LyricVisualizerEditor::timerCallback()
 {
     time += 1.0 / 60.0;
@@ -121,6 +139,8 @@ void LyricVisualizerEditor::timerCallback()
             const auto ev = waiting.front();
             waiting.pop_front();
             const bool stale = now - ev.atNs > 250'000'000;   // editor was closed: skip old strums
+            if (ev.type == LyricVisualizerProcessor::Event::strum || ev.type == LyricVisualizerProcessor::Event::chord)
+                syncLog (ev, now);
             switch (ev.type)
             {
                 case LyricVisualizerProcessor::Event::level: targetLevel = toMeter (ev.value); break;
@@ -272,6 +292,20 @@ void LyricVisualizerEditor::drawHud (juce::Graphics& g) const
     g.drawText (word, getWidth() - 203, 77, 180, 26, juce::Justification::right);
     g.setColour (colour);
     g.drawText (word, getWidth() - 206, 74, 180, 26, juce::Justification::right);
+
+    // Mode, like a VCR's on-screen display. Click to switch.
+    const bool playback = audioProcessor.getModeParameter().getIndex() == 1;
+    shadowText (playback ? juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xb6 PLAYBACK")) : juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x8f LIVE")),
+                16, getHeight() - 40, playback ? juce::Colour (0xff3de08a) : juce::Colour (0xffff3355));
+}
+
+void LyricVisualizerEditor::mouseDown (const juce::MouseEvent& e)
+{
+    if (! modeArea().contains (e.getPosition())) return;
+    auto& p = audioProcessor.getModeParameter();
+    p.beginChangeGesture();
+    p.setValueNotifyingHost (p.getIndex() == 1 ? 0.0f : 1.0f);
+    p.endChangeGesture();
 }
 
 void LyricVisualizerEditor::drawCrt (juce::Graphics& g)

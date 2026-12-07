@@ -49,22 +49,32 @@ What works now:
 
 Next: M4, the lyric editor, synced to the Logic playhead.
 
-## Sync with what you hear
+## Live and Playback
 
-Logic processes recorded tracks ahead of playback, so a plugin that reacts the
-moment audio arrives runs ahead of the sound. Here every strum, chord change
-and level reading is stamped with when its block will be heard (the host time
-in the AU's render timestamp), and the screen holds it until then. Strums and chord changes are stamped on
-the attack that caused them, not on the moment they were decided (~17 / ~60 ms
-later): during playback Logic is far enough ahead that the decision is ready
-before the attack is heard, so the colour lands on the strum. Live there's no
-lookahead, so they show as soon as they're decided. Without a usable host time
-(Standalone, some hosts) everything reacts at once.
+The mode sits bottom-left on the screen, like a VCR display; click it to
+switch (it's also the **Mode** parameter). Default: Live.
 
-If it still looks early, **Visual delay** (0–500 ms, default 0) shifts the
-whole picture later. In Logic: the plugin window's header → **View** pop-up
-(it says *Editor*) → *Controls*, set it, then back to *Editor*. It's saved with
-the project.
+- **● LIVE** — for playing through it. Adds no delay to what you hear. The
+  picture follows the analysis: a chord shows ~60 ms after a clear strum, up
+  to ~0.5 s when no strum was detected (soft, legato playing).
+- **▶ PLAYBACK** — for recorded tracks and video. The plugin reports 0.75 s of
+  latency; Logic then feeds the track that much early and lines the project
+  up, and the plugin delays its own audio by the same amount. The analysis
+  hears every strum before you do, so each strum and chord change is shown
+  where it happened: on the strum (within a few ms) or, with no detected
+  strum, within ~±100 ms of the change. Playing live through it in this mode,
+  you'd hear yourself 0.75 s late. After switching, stop and restart playback.
+
+Logic gives this AU no host time (it runs out of process), so the plugin keeps
+its own clock: the latest wall time at which each sample count was reached.
+**Visual delay** (0–500 ms, default 0, in Logic's View → Controls) shifts the
+whole picture later if it still looks early on your setup.
+
+Logic loads a rebuilt plugin only after a full quit (Cmd+Q).
+
+Sync diagnostics: `touch ~/Library/Logs/LyricVisualizer-sync.log` turns on a
+log of when each strum/chord was decided, placed and shown; delete the file to
+turn it off.
 
 ## Demo mode
 
@@ -84,6 +94,8 @@ build/onset_test_artefacts/Release/onset_test take.wav        # strum count + me
 DRIVE=30 build/onset_test_artefacts/Release/onset_test take.wav   # same, through tanh overdrive first
 ONSET_TIMES=1 build/onset_test_artefacts/Release/onset_test take.wav   # also print every strum time
 CHORDS=1 build/onset_test_artefacts/Release/onset_test take.wav        # also print the chord timeline
+NO_STRUMS=1 build/onset_test_artefacts/Release/onset_test             # chord tests as if no strum were detected
+LATENCIES=1 STAMPS=1 build/onset_test_artefacts/Release/onset_test    # per-change latency and placement error
 ```
 
 ## Build

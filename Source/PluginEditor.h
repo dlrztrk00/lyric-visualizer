@@ -34,7 +34,10 @@ private:
     static Palette paletteFor (int chord);
 
     void timerCallback() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    juce::Rectangle<int> modeArea() const { return { 10, getHeight() - 44, 220, 34 }; }
     void onStrum();
+    void syncLog (const LyricVisualizerProcessor::Event&, int64_t now);
     void drawScene();
     void drawHud (juce::Graphics&) const;
     void drawCrt (juce::Graphics&);
