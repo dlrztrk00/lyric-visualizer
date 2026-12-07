@@ -22,16 +22,16 @@ What works now:
   (higher, overtones fake notes: an open Em read as E), matched against 24
   major/minor templates that include each note's first six harmonics, with a
   bonus for the chord whose root is the bass note. A new chord takes over when
-  it beats the current one by a small margin, checked every ~23 ms: after 2
-  frames in agreement right after a strum (when chords really change), after
-  ~370 ms otherwise (between strums it's usually flicker). Right after a strum
-  only the audio since the strum is analysed (from 35 ms on, growing each
-  hop), so the old chord's ringing doesn't hold the new one back.
+  it beats the current one by a small margin, checked every ~23 ms. Right
+  after a strum (when chords really change) it looks at only the audio since
+  the strum, first at 55 ms after the attack, and switches at once if the
+  winner clearly leads, or one look later if not. Between strums a change
+  needs ~370 ms of agreement (there it's usually flicker).
   Tests: ten real voicings (open E A D G Am Em Dm C, barre F and Bm) named 10/10
-  clean and overdriven, and 100% of the time with detuned, inharmonic strings
+  clean and overdriven, and 98-100% of the time with detuned, inharmonic strings
   through reverb; C G Am F through reverb and hiss followed 100% of the time,
-  a change shows on average 91 ms after the strum (was 149 ms), slowest 196 ms
-  (an F after Am). `LATENCIES=1` prints each change.
+  a change shows on average 59 ms after the strum (149 ms before 2026-12-07),
+  slowest 78 ms, one brief wrong colour in the whole song. `LATENCIES=1` prints each change.
 - **The screen:** a 160x90 pixel-art game scene upscaled 4x, under a CRT/VHS
   layer. The cassette stays calm: its reels spin with loudness, and each strum
   gives a 1–2 pixel bounce. The world carries the energy instead:

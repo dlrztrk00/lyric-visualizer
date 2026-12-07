@@ -72,14 +72,17 @@ public:
         ring[(size_t) writePos] = x;
         writePos = (writePos + 1) % size;
         if (samplesSinceStrum < size) ++samplesSinceStrum;
-        if (++sinceHop < hop) return false;
+        // The first look after a strum happens as soon as there is enough audio
+        // for it, not at the next hop.
+        const bool firstLook = samplesSinceStrum == minPostStrum();
+        if (++sinceHop < hop && ! firstLook) return false;
         sinceHop = 0;
         return analyseFrame();
     }
 
     // Call when the strum detector fires. A strum is exactly when a chord change
     // happens, so for the next few frames: forget the old chord's smoothing
-    // history and confirm a new chord after 2 frames instead of 3.
+    // history and confirm a new chord after 1-2 frames instead of 16.
     //
     // Also: until a full window has passed, analyse only the audio since the
     // strum. A full window right after a strum is mostly the old chord ringing,
@@ -126,14 +129,14 @@ private:
     bool analyseFrame() noexcept
     {
         // Right after a strum: only the samples since it, with their own Hann
-        // window, zero-padded. Wait until there are ~35 ms of them (~29 Hz
-        // resolution: coarse, but the templates only need the right notes to
-        // lead, and the window grows each hop). Tuned 2026-12-07 on the
-        // progression test: 35 ms gave the lowest average latency with no
-        // loss of accuracy (35/46/60/75 ms -> 91/97/108/117 ms average).
+        // window, zero-padded. The first look happens 55 ms after the attack
+        // (processSample triggers it then, not at the next hop); shorter looks
+        // misread the chord more often. Tuned 2026-12-07 on the progression
+        // test: 50-60 ms all 100% right with 1-2 wrong flashes; 35-45 ms gave
+        // 8-12 flashes.
         const bool postStrum = samplesSinceStrum < size;
         const int  len       = postStrum ? samplesSinceStrum : size;
-        if (postStrum && len < (int) (0.035 * fs))
+        if (postStrum && len < minPostStrum())
             return false;
 
         std::fill (frame.begin(), frame.end(), 0.0f);
@@ -186,13 +189,14 @@ private:
         cnorm = std::sqrt (cnorm) + 1e-9f;
 
         int best = -1;
-        float bestScore = 0.0f, currentScore = 0.0f;
+        float bestScore = 0.0f, secondScore = 0.0f, currentScore = 0.0f;
         for (int c = 0; c < 24; ++c)
         {
             float dot = 0.0f;
             for (size_t i = 0; i < 12; ++i) dot += chroma[i] * templates[(size_t) c][i];
             const auto score = dot / cnorm + (c % 12 == bassPc ? bassBonus : 0.0f);
-            if (score > bestScore) { bestScore = score; best = c; }
+            if (score > bestScore) { secondScore = bestScore; bestScore = score; best = c; }
+            else if (score > secondScore) secondScore = score;
             if (c == chord) currentScore = score;
         }
         confidence = bestScore;
@@ -201,7 +205,8 @@ private:
         // match typically scores 0.6-0.75, so a fixed bar like 0.7 blocks most
         // changes. A new chord takes over when it beats the current one by a
         // small margin, above a low floor, for some frames in a row:
-        //   - 2 frames (~46 ms) right after a strum: that's when chords change
+        //   - right after a strum, when chords really change: 1 frame if the
+        //     winner leads the runner-up by clearLead, else 2 (~23 ms apart)
         //   - 16 frames (~370 ms) otherwise: between strums a "change" is
         //     usually flicker (D/Dm, A/Am, F/Dm on a ringing chord)
         const bool better = best != chord && bestScore > minScore && bestScore - currentScore > margin;
@@ -210,7 +215,8 @@ private:
             if (best == candidate) ++candidateFrames;
             else { candidate = best; candidateFrames = 1; }
 
-            if (candidateFrames >= (strumWindow > 0 ? 2 : 16))
+            const bool clear = bestScore - secondScore > clearLead;
+            if (candidateFrames >= (strumWindow > 0 ? (clear ? 1 : 2) : 16))
             {
                 chord = best;
                 candidateFrames = 0;
@@ -225,7 +231,9 @@ private:
         return false;
     }
 
-    static constexpr float minScore = 0.5f, margin = 0.02f;
+    int minPostStrum() const noexcept { return (int) (0.055 * fs); }
+
+    static constexpr float minScore = 0.5f, margin = 0.02f, clearLead = 0.03f;
 
     // Tuned 2026-12-07 on the realistic test (detuned, inharmonic strings +
     // reverb): with a 5 kHz ceiling an open Em read as E most of the time,

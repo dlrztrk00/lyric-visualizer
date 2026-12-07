@@ -272,14 +272,14 @@ namespace
         d.prepare (fs);
         GuitarAnalyser strumsSeen;   // wired exactly as in the plugin
         strumsSeen.prepare (fs);
-        int right = 0, total = 0;
+        int right = 0, total = 0, reported = 0;
         std::vector<float> conf;
         double worstLatency = 0.0;
         std::vector<double> firstRight (8, -1.0);
         for (size_t i = 0; i < audio.size(); ++i)
         {
             if (strumsSeen.processSample (audio[i])) d.notifyStrum();
-            d.processSample (audio[i]);
+            if (d.processSample (audio[i])) ++reported;
             const auto t = (double) i / fs;
             const auto seg = juce::jlimit (0, 7, (int) ((t - 0.2) / 2.0));
             const auto expected = chords[(size_t) prog[seg]].expected;
@@ -298,8 +298,8 @@ namespace
                 std::printf ("  change %d -> %s: %.0f ms\n", c, chords[(size_t) prog[c]].name, firstRight[(size_t) c] * 1000.0);
         std::sort (conf.begin(), conf.end());
         std::printf ("progression confidence p50 %.2f (real guitar measured ~0.67)\n", conf[conf.size() / 2]);
-        std::printf ("progression (C G Am F x2, reverb + hiss): %d%% of the time right, every change found: %s, average change %.0f ms, slowest %.0f ms\n",
-                     pct, allFound ? "yes" : "NO", sumLatency / 8.0 * 1000.0, worstLatency * 1000.0);
+        std::printf ("progression (C G Am F x2, reverb + hiss): %d%% of the time right, every change found: %s, average change %.0f ms, slowest %.0f ms, wrong flashes %d\n",
+                     pct, allFound ? "yes" : "NO", sumLatency / 8.0 * 1000.0, worstLatency * 1000.0, juce::jmax (0, reported - 8));
         const bool pass = allFound && pct >= 90 && worstLatency < 0.6;
         std::printf (pass ? "progression PASS\n" : "progression FAIL\n");
         return pass ? 0 : 1;
