@@ -6,7 +6,7 @@ react to the guitar: chords pick the colour, loudness sets the size, strums
 make them bounce, and tone shapes the texture. The look is a 90s TV and a
 pixel-art game, with a cassette tape as the character.
 
-## Status: M3, chords
+## Status: M3 done (chords); next M4
 
 What works now:
 - Loads in Logic as an audio effect (`aufx`). Audio passes through untouched.
