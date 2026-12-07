@@ -3,6 +3,8 @@
 //   onset_test              synthetic strums at known times -> hits, misses, false alarms
 //                           + timbre: the same chord clean vs distorted -> tone must rise
 //                           + chords: ten real voicings, clean and overdriven -> named correctly
+//                           + progression C G Am F through reverb and hiss -> every change followed
+//                           + each voicing with realistic strings + reverb -> right >= 85% of the time
 //   onset_test file.wav     prints the strum times it finds in a real recording
 //
 // Exit code 0 = synthetic test passed.
@@ -15,6 +17,8 @@
 #include <random>
 #include <algorithm>
 #include <cstdlib>
+#include <map>
+#include <string>
 
 namespace
 {
@@ -41,10 +45,11 @@ namespace
     // inharmonic (overtones run sharp), and a real chord rings over a body and
     // room that the templates know nothing about. Off for the strum/timbre tests.
     bool realistic = false;
+    unsigned tuneSeed = 3;   // which random detuning the realistic strings get
 
     std::vector<float> renderStrums (const std::vector<Strum>& strums, double seconds)
     {
-        std::mt19937 tuneRng (3);
+        std::mt19937 tuneRng (tuneSeed);
         std::uniform_real_distribution<double> cents (-12.0, 12.0);
         std::vector<float> out ((size_t) (seconds * fs), 0.0f);
         std::mt19937 rng (7);
@@ -296,6 +301,48 @@ namespace
         return pass ? 0 : 1;
     }
 
+    // Each voicing, realistic strings through reverb, 6 detunings: how much of
+    // the time is the right chord on screen, and what is shown when it's wrong.
+    int runChordsRealistic()
+    {
+        int worstPct = 100;
+        std::printf ("chords, realistic strings + reverb (time right, wrong readings):\n");
+        for (size_t c = 0; c < chords.size(); ++c)
+        {
+            int right = 0, total = 0;
+            std::map<std::string, int> wrong;
+            for (unsigned seed = 1; seed <= 6; ++seed)
+            {
+                tuneSeed = seed; realistic = true;
+                auto audio = addReverb (renderStrums ({ { 0.1, 0.5f, (int) c }, { 0.6, 0.35f, (int) c },
+                                                        { 1.1, 0.45f, (int) c }, { 1.6, 0.35f, (int) c } }, 2.2), 0.4f);
+                realistic = false; tuneSeed = 3;
+                ChordDetector d; d.prepare (fs);
+                GuitarAnalyser a; a.prepare (fs);
+                for (size_t i = 0; i < audio.size(); ++i)
+                {
+                    if (a.processSample (audio[i])) d.notifyStrum();
+                    d.processSample (audio[i]);
+                    if (i % 512 == 0 && (double) i / fs > 0.45)
+                    {
+                        ++total;
+                        if (d.getChord() == chords[c].expected) ++right;
+                        else ++wrong[ChordDetector::chordName (d.getChord()).toStdString()];
+                    }
+                }
+            }
+            const auto pct = 100 * right / juce::jmax (1, total);
+            worstPct = std::min (worstPct, pct);
+            std::printf ("  %-3s %3d%%  ", chords[c].name, pct);
+            for (const auto& [name, n] : wrong) std::printf ("%s:%d%% ", name.c_str(), 100 * n / total);
+            std::printf ("\n");
+        }
+        const bool pass = worstPct >= 85;
+        std::printf (pass ? "realistic chords PASS (every voicing right >= 85%% of the time)\n"
+                          : "realistic chords FAIL (worst voicing %d%%, need 85%%)\n", worstPct);
+        return pass ? 0 : 1;
+    }
+
     int runFile (const char* path)
     {
         juce::AudioFormatManager fm;
@@ -372,5 +419,6 @@ int main (int argc, char** argv)
     const auto timbre = runTimbre();
     const auto chordsOk = runChords();
     const auto progression = runProgression();
-    return strums | timbre | chordsOk | progression;
+    const auto realisticChords = runChordsRealistic();
+    return strums | timbre | chordsOk | progression | realisticChords;
 }

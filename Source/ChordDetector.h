@@ -5,7 +5,8 @@
 #include <memory>
 #include <vector>
 
-// Chord detector: chroma (energy per pitch class) matched against chord templates.
+// Chord detector: chroma (energy per pitch class, 100 Hz-1.5 kHz) matched against
+// chord templates, with a bonus for the chord whose root is the bass note.
 //
 // Why its own FFT: at 1024 points (the strum detector) a bin is 43 Hz wide, but
 // on a guitar's low strings a semitone is ~5 Hz. 8192 points gives 5.4 Hz bins
@@ -35,11 +36,14 @@ public:
         juce::dsp::WindowingFunction<float>::fillWindowingTables (window.data(), (size_t) size,
             juce::dsp::WindowingFunction<float>::hann, false);
 
-        // Map each FFT bin between 100 Hz and 5 kHz to its nearest pitch class.
-        binLo = juce::jmax (1, (int) std::ceil (100.0 * size / fs));
-        binHi = juce::jmin (size / 2, (int) std::floor (5000.0 * size / fs));
-        pitchClass.assign ((size_t) (binHi + 1), 0);
-        for (int b = binLo; b <= binHi; ++b)
+        // Map each FFT bin to its nearest pitch class: 100 Hz..chromaTopHz for the
+        // chord, 70..260 Hz (low E to middle C) for the bass note.
+        binLo     = juce::jmax (1, (int) std::ceil (100.0 * size / fs));
+        binHi     = juce::jmin (size / 2, (int) std::floor ((double) chromaTopHz * size / fs));
+        bassBinLo = juce::jmax (1, (int) std::ceil (70.0 * size / fs));
+        bassBinHi = (int) std::floor (260.0 * size / fs);
+        pitchClass.assign ((size_t) (juce::jmax (binHi, bassBinHi) + 1), 0);
+        for (int b = 1; b < (int) pitchClass.size(); ++b)
         {
             const auto midi = 69.0 + 12.0 * std::log2 (b * fs / size / 440.0);
             pitchClass[(size_t) b] = ((int) std::lround (midi) % 12 + 12) % 12;
@@ -54,6 +58,7 @@ public:
         freshFrames = strumWindow = 0;
         std::fill (ring.begin(), ring.end(), 0.0f);
         chroma.fill (0.0f);
+        bassChroma.fill (0.0f);
         writePos = sinceHop = 0;
         chord = candidate = -1;
         candidateFrames = 0;
@@ -133,6 +138,22 @@ private:
         const auto keep  = fresh ? 0.0f : 0.6f;   // smooth over ~3 frames, except right after a strum
         for (size_t i = 0; i < 12; ++i)
             chroma[i] = keep * chroma[i] + (1.0f - keep) * (raw[i] / peak);
+
+        // Bass: the strongest pitch class among the low strings. On guitar the
+        // lowest note almost always names the chord (an open Em's E, not the B
+        // that two strings and every E overtone pile up).
+        std::array<float, 12> bassRaw {};
+        for (int b = bassBinLo; b <= bassBinHi; ++b)
+            bassRaw[(size_t) pitchClass[(size_t) b]] += frame[(size_t) b];
+        float bassPeak = 1e-9f;
+        for (auto v : bassRaw) bassPeak = juce::jmax (bassPeak, v);
+        int bassPc = 0;
+        for (size_t i = 0; i < 12; ++i)
+        {
+            bassChroma[i] = keep * bassChroma[i] + (1.0f - keep) * (bassRaw[i] / bassPeak);
+            if (bassChroma[i] > bassChroma[(size_t) bassPc]) bassPc = (int) i;
+        }
+
         if (fresh) --freshFrames;
         if (strumWindow > 0) --strumWindow;
 
@@ -146,7 +167,7 @@ private:
         {
             float dot = 0.0f;
             for (size_t i = 0; i < 12; ++i) dot += chroma[i] * templates[(size_t) c][i];
-            const auto score = dot / cnorm;
+            const auto score = dot / cnorm + (c % 12 == bassPc ? bassBonus : 0.0f);
             if (score > bestScore) { bestScore = score; best = c; }
             if (c == chord) currentScore = score;
         }
@@ -182,13 +203,20 @@ private:
 
     static constexpr float minScore = 0.5f, margin = 0.02f;
 
+    // Tuned 2026-12-07 on the realistic test (detuned, inharmonic strings +
+    // reverb): with a 5 kHz ceiling an open Em read as E most of the time,
+    // because overtones of its three E strings land on G# and B. Up to 1.5 kHz
+    // mostly fundamentals and low harmonics count. The bass bonus then keeps a
+    // chord's root from losing to a chord built on its loudest other note.
+    static constexpr float bassBonus = 0.06f, chromaTopHz = 1500.0f;
+
     std::unique_ptr<juce::dsp::FFT> fft;
     double fs = 44100.0;
-    int order = 13, size = 8192, hop = 2048, binLo = 1, binHi = 1;
+    int order = 13, size = 8192, hop = 2048, binLo = 1, binHi = 1, bassBinLo = 1, bassBinHi = 1;
     std::vector<float> ring, frame, window;
     std::vector<int> pitchClass;
     std::array<std::array<float, 12>, 24> templates {};
-    std::array<float, 12> chroma {};
+    std::array<float, 12> chroma {}, bassChroma {};
     int writePos = 0, sinceHop = 0;
     int chord = -1, candidate = -1, candidateFrames = 0, freshFrames = 0;
     int strumWindow = 0;   // frames left in which a strum-backed change needs only 2 frames
