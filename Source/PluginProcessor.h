@@ -96,6 +96,7 @@ private:
     bool playbackActive = false;
     int64_t samplesSeen = 0;
     double clockOrigin = -1.0e18;
+    int64_t lastChordNs = 0;
 
     void pushEvent (const Event&) noexcept;
     juce::AbstractFifo fifo { 4096 };

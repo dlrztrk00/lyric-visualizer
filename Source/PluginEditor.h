@@ -34,6 +34,7 @@ private:
     static Palette paletteFor (int chord);
 
     void timerCallback() override;
+    bool pollEvents();
     void mouseDown (const juce::MouseEvent&) override;
     juce::Rectangle<int> modeArea() const { return { 10, getHeight() - 44, 220, 34 }; }
     void onStrum();
@@ -63,6 +64,7 @@ private:
     Palette  pal = paletteFor (-1);
     std::deque<LyricVisualizerProcessor::Event> waiting;   // popped, not yet due
     float    targetLevel = 0.0f, targetTone = 0.0f;
+    uint32_t timerTick = 0;
     bool     demo = false;   // LV_DEMO=1: fake input, for checking the look without a guitar
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LyricVisualizerEditor)

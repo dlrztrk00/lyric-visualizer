@@ -57,7 +57,7 @@ LyricVisualizerEditor::LyricVisualizerEditor (LyricVisualizerProcessor& p)
     for (int i = 0; i < 26; ++i)
         stars.push_back ({ starRng.nextInt (sceneW), starRng.nextInt (44) });
     setSize (sceneW * scale, sceneH * scale);
-    startTimerHz (60);
+    startTimerHz (120);
 }
 
 LyricVisualizerEditor::~LyricVisualizerEditor()
@@ -103,8 +103,60 @@ void LyricVisualizerEditor::syncLog (const LyricVisualizerProcessor::Event& ev, 
                      + "  t=" + ms (now) + "\n");
 }
 
+// Applies every event whose audio is being heard now (see Processor::Event).
+// Returns true if a strum or chord change landed.
+bool LyricVisualizerEditor::pollEvents()
+{
+    LyricVisualizerProcessor::Event e;
+    bool added = false;
+    while (audioProcessor.popEvent (e)) { waiting.push_back (e); added = true; }
+    // Strums and chords are stamped back on their attack, so they can be
+    // earlier than events queued before them.
+    if (added)
+        std::stable_sort (waiting.begin(), waiting.end(), [] (const auto& x, const auto& y) { return x.atNs < y.atNs; });
+    const auto now = LyricVisualizerProcessor::nowNs();
+    bool strummed = false, changed = false;
+    while (! waiting.empty() && waiting.front().atNs <= now)
+    {
+        const auto ev = waiting.front();
+        waiting.pop_front();
+        const bool stale = now - ev.atNs > 250'000'000;   // editor was closed: skip old strums
+        if (ev.type == LyricVisualizerProcessor::Event::strum || ev.type == LyricVisualizerProcessor::Event::chord)
+            syncLog (ev, now);
+        switch (ev.type)
+        {
+            case LyricVisualizerProcessor::Event::level: targetLevel = toMeter (ev.value); break;
+            case LyricVisualizerProcessor::Event::tone:  targetTone = ev.value; break;
+            case LyricVisualizerProcessor::Event::strum: strummed |= ! stale; break;
+            case LyricVisualizerProcessor::Event::chord:
+            {
+                const auto c = (int) ev.value;
+                if (c != chord) { chord = c; pal = paletteFor (c); changed = true; }
+                break;
+            }
+        }
+    }
+    if (waiting.size() > 20000) waiting.clear();   // a clock gone wrong: don't grow forever
+    if (strummed) onStrum();
+    return strummed || changed;
+}
+
+// 120 Hz: events are checked every tick, so a strum or chord reaches the
+// screen ~4 ms sooner on average than at 60 Hz (and in step with a 120 Hz
+// display). The animation itself still steps at 60 Hz.
 void LyricVisualizerEditor::timerCallback()
 {
+    const bool step = (++timerTick & 1) == 0;
+    if (! step)
+    {
+        if (! demo && pollEvents())
+        {
+            drawScene();
+            repaint();
+        }
+        return;
+    }
+
     time += 1.0 / 60.0;
 
     if (demo)
@@ -124,40 +176,9 @@ void LyricVisualizerEditor::timerCallback()
     }
     else
     {
-        // Everything waits until its audio is heard (see Processor::Event).
-        LyricVisualizerProcessor::Event e;
-        bool added = false;
-        while (audioProcessor.popEvent (e)) { waiting.push_back (e); added = true; }
-        // Strums and chords are stamped back on their attack, so they can be
-        // earlier than events queued before them.
-        if (added)
-            std::stable_sort (waiting.begin(), waiting.end(), [] (const auto& x, const auto& y) { return x.atNs < y.atNs; });
-        const auto now = LyricVisualizerProcessor::nowNs();
-        bool strummed = false;
-        while (! waiting.empty() && waiting.front().atNs <= now)
-        {
-            const auto ev = waiting.front();
-            waiting.pop_front();
-            const bool stale = now - ev.atNs > 250'000'000;   // editor was closed: skip old strums
-            if (ev.type == LyricVisualizerProcessor::Event::strum || ev.type == LyricVisualizerProcessor::Event::chord)
-                syncLog (ev, now);
-            switch (ev.type)
-            {
-                case LyricVisualizerProcessor::Event::level: targetLevel = toMeter (ev.value); break;
-                case LyricVisualizerProcessor::Event::tone:  targetTone = ev.value; break;
-                case LyricVisualizerProcessor::Event::strum: strummed |= ! stale; break;
-                case LyricVisualizerProcessor::Event::chord:
-                {
-                    const auto c = (int) ev.value;
-                    if (c != chord) { chord = c; pal = paletteFor (c); }
-                    break;
-                }
-            }
-        }
-        if (waiting.size() > 20000) waiting.clear();   // a clock gone wrong: don't grow forever
+        pollEvents();
         level = juce::jmax (targetLevel, level * 0.92f);
         tone += (targetTone - tone) * 0.06f;   // ~0.3 s to settle
-        if (strummed) onStrum();
     }
     if (time - lastStrumTime > 1.5) combo = 0;
 

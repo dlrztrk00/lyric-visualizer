@@ -64,6 +64,14 @@ switch (it's also the **Mode** parameter). Default: Live.
   where it happened: on the strum (within a few ms) or, with no detected
   strum, within ~±100 ms of the change. Playing live through it in this mode,
   you'd hear yourself 0.75 s late. After switching, stop and restart playback.
+  A change is never placed before one decided ahead of it (a change found
+  between strums is back-dated further than one right after a strum, and
+  out of order the older chord stayed on screen).
+
+The screen checks for events 120 times a second (animation still steps at
+60), so a strum or chord lands ~4 ms sooner on average and in step with a
+120 Hz display. In Live the analysis itself is the floor: earlier looks after
+a strum (40–50 ms instead of 55) only added wrong flashes (sweep 2026-12-08).
 
 Logic gives this AU no host time (it runs out of process), so the plugin keeps
 its own clock: the latest wall time at which each sample count was reached.

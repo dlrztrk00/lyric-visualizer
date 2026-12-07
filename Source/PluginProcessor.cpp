@@ -43,6 +43,7 @@ void LyricVisualizerProcessor::prepareToPlay (double sampleRate, int)
     delayPos = 0;
     samplesSeen = 0;
     clockOrigin = -1.0e18;
+    lastChordNs = 0;
     playbackActive = mode->getIndex() == 1;
     setLatencySamples (playbackActive ? lookaheadSamples : 0);
     chord.store (-1);
@@ -134,7 +135,15 @@ void LyricVisualizerProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
                 pushEvent ({ heard (i - (int) (ChordDetector::strumLagSeconds * currentFs)), Event::strum, 1.0f, now, n, playback ? 1 : 0 });
             }
             if (chords.processSample (x * gain))
-                pushEvent ({ heard (i - chords.getSamplesSinceAttack()), Event::chord, (float) chords.getChord(), now, n, playback ? 1 : 0 });
+            {
+                // Never place a change before the one decided ahead of it: a
+                // change found between strums is back-dated further than one
+                // right after a strum, and the screen would show them in the
+                // wrong order, leaving the older chord up.
+                const auto at = juce::jmax (heard (i - chords.getSamplesSinceAttack()), lastChordNs + 1);
+                lastChordNs = at;
+                pushEvent ({ at, Event::chord, (float) chords.getChord(), now, n, playback ? 1 : 0 });
+            }
         }
         if (found > 0)
             strumCount.fetch_add (found, std::memory_order_relaxed);
