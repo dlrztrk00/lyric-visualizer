@@ -27,7 +27,7 @@ public:
         fs    = sampleRate;
         order = sampleRate > 60000.0 ? 14 : 13;   // keep ~5 Hz bins at 88.2/96 kHz
         size  = 1 << order;
-        hop   = size / 4;
+        hop   = size / 8;   // ~23 ms: a change can register sooner
         fft   = std::make_unique<juce::dsp::FFT> (order);
 
         ring.assign ((size_t) size, 0.0f);
@@ -56,6 +56,7 @@ public:
     void reset()
     {
         freshFrames = strumWindow = 0;
+        samplesSinceStrum = 1 << 30;
         std::fill (ring.begin(), ring.end(), 0.0f);
         chroma.fill (0.0f);
         bassChroma.fill (0.0f);
@@ -70,6 +71,7 @@ public:
         if (ring.empty()) return false;
         ring[(size_t) writePos] = x;
         writePos = (writePos + 1) % size;
+        if (samplesSinceStrum < size) ++samplesSinceStrum;
         if (++sinceHop < hop) return false;
         sinceHop = 0;
         return analyseFrame();
@@ -78,7 +80,15 @@ public:
     // Call when the strum detector fires. A strum is exactly when a chord change
     // happens, so for the next few frames: forget the old chord's smoothing
     // history and confirm a new chord after 2 frames instead of 3.
-    void notifyStrum() noexcept { freshFrames = 3; strumWindow = 6; }
+    //
+    // Also: until a full window has passed, analyse only the audio since the
+    // strum. A full window right after a strum is mostly the old chord ringing,
+    // and the Hann window weighs the newest samples (the new chord) least.
+    void notifyStrum() noexcept
+    {
+        freshFrames = 6; strumWindow = 12;                     // ~140 ms, ~280 ms
+        samplesSinceStrum = (int) (0.017 * fs);                // the strum detector fires ~17 ms after the attack
+    }
 
     int getChord() const noexcept { return chord; }
     float getConfidence() const noexcept { return confidence; }
@@ -115,17 +125,31 @@ private:
 
     bool analyseFrame() noexcept
     {
-        double energy = 0.0;
-        for (int i = 0; i < size; ++i)
-        {
-            const auto s = ring[(size_t) ((writePos + i) % size)];
-            energy += (double) s * s;
-            frame[(size_t) i] = s * window[(size_t) i];
-        }
-        if (std::sqrt (energy / size) < 0.0025)   // ~-52 dBFS: silence, hold the last chord
+        // Right after a strum: only the samples since it, with their own Hann
+        // window, zero-padded. Wait until there are ~35 ms of them (~29 Hz
+        // resolution: coarse, but the templates only need the right notes to
+        // lead, and the window grows each hop). Tuned 2026-12-07 on the
+        // progression test: 35 ms gave the lowest average latency with no
+        // loss of accuracy (35/46/60/75 ms -> 91/97/108/117 ms average).
+        const bool postStrum = samplesSinceStrum < size;
+        const int  len       = postStrum ? samplesSinceStrum : size;
+        if (postStrum && len < (int) (0.035 * fs))
             return false;
 
-        std::fill (frame.begin() + size, frame.end(), 0.0f);
+        std::fill (frame.begin(), frame.end(), 0.0f);
+        double energy = 0.0;
+        const int start = writePos + size - len;   // oldest sample to use
+        for (int i = 0; i < len; ++i)
+        {
+            const auto s = ring[(size_t) ((start + i) % size)];
+            energy += (double) s * s;
+            const auto w = postStrum ? 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) (len - 1))
+                                     : window[(size_t) i];
+            frame[(size_t) i] = s * w;
+        }
+        if (std::sqrt (energy / len) < 0.0025)   // ~-52 dBFS: silence, hold the last chord
+            return false;
+
         fft->performFrequencyOnlyForwardTransform (frame.data(), true);
 
         std::array<float, 12> raw {};
@@ -135,7 +159,7 @@ private:
         float peak = 1e-9f;
         for (auto v : raw) peak = juce::jmax (peak, v);
         const bool fresh = freshFrames > 0;
-        const auto keep  = fresh ? 0.0f : 0.6f;   // smooth over ~3 frames, except right after a strum
+        const auto keep  = fresh ? 0.0f : 0.775f;   // smooth over ~140 ms, except right after a strum
         for (size_t i = 0; i < 12; ++i)
             chroma[i] = keep * chroma[i] + (1.0f - keep) * (raw[i] / peak);
 
@@ -177,8 +201,8 @@ private:
         // match typically scores 0.6-0.75, so a fixed bar like 0.7 blocks most
         // changes. A new chord takes over when it beats the current one by a
         // small margin, above a low floor, for some frames in a row:
-        //   - 2 frames (~90 ms) right after a strum: that's when chords change
-        //   - 8 frames (~370 ms) otherwise: between strums a "change" is
+        //   - 2 frames (~46 ms) right after a strum: that's when chords change
+        //   - 16 frames (~370 ms) otherwise: between strums a "change" is
         //     usually flicker (D/Dm, A/Am, F/Dm on a ringing chord)
         const bool better = best != chord && bestScore > minScore && bestScore - currentScore > margin;
         if (better)
@@ -186,7 +210,7 @@ private:
             if (best == candidate) ++candidateFrames;
             else { candidate = best; candidateFrames = 1; }
 
-            if (candidateFrames >= (strumWindow > 0 ? 2 : 8))
+            if (candidateFrames >= (strumWindow > 0 ? 2 : 16))
             {
                 chord = best;
                 candidateFrames = 0;
@@ -219,6 +243,7 @@ private:
     std::array<float, 12> chroma {}, bassChroma {};
     int writePos = 0, sinceHop = 0;
     int chord = -1, candidate = -1, candidateFrames = 0, freshFrames = 0;
-    int strumWindow = 0;   // frames left in which a strum-backed change needs only 2 frames
+    int strumWindow = 0;               // frames left in which a strum-backed change needs only 2 frames
+    int samplesSinceStrum = 1 << 30;   // >= size: no recent strum, use the full window
     float confidence = 0.0f;
 };

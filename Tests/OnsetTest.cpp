@@ -290,12 +290,16 @@ namespace
             if (i % 2048 == 0 && d.getConfidence() > 0.0f) conf.push_back (d.getConfidence());
         }
         bool allFound = true;
-        for (auto f : firstRight) { allFound &= f >= 0; worstLatency = std::max (worstLatency, f); }
+        double sumLatency = 0.0;
+        for (auto f : firstRight) { allFound &= f >= 0; worstLatency = std::max (worstLatency, f); sumLatency += std::max (f, 0.0); }
         const auto pct = 100 * right / juce::jmax (1, total);
+        if (std::getenv ("LATENCIES") != nullptr)
+            for (int c = 0; c < 8; ++c)
+                std::printf ("  change %d -> %s: %.0f ms\n", c, chords[(size_t) prog[c]].name, firstRight[(size_t) c] * 1000.0);
         std::sort (conf.begin(), conf.end());
         std::printf ("progression confidence p50 %.2f (real guitar measured ~0.67)\n", conf[conf.size() / 2]);
-        std::printf ("progression (C G Am F x2, reverb + hiss): %d%% of the time right, every change found: %s, slowest change %.0f ms\n",
-                     pct, allFound ? "yes" : "NO", worstLatency * 1000.0);
+        std::printf ("progression (C G Am F x2, reverb + hiss): %d%% of the time right, every change found: %s, average change %.0f ms, slowest %.0f ms\n",
+                     pct, allFound ? "yes" : "NO", sumLatency / 8.0 * 1000.0, worstLatency * 1000.0);
         const bool pass = allFound && pct >= 90 && worstLatency < 0.6;
         std::printf (pass ? "progression PASS\n" : "progression FAIL\n");
         return pass ? 0 : 1;
