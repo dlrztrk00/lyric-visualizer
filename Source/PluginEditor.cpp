@@ -57,7 +57,13 @@ LyricVisualizerEditor::LyricVisualizerEditor (LyricVisualizerProcessor& p)
     for (int i = 0; i < 26; ++i)
         stars.push_back ({ starRng.nextInt (sceneW), starRng.nextInt (44) });
     addChildComponent (lyricsPanel);
-    setSize (sceneW * scale, sceneH * scale);
+    cleanView = audioProcessor.getCleanView();
+    setResizable (true, true);
+    setResizeLimits (baseW, baseH, baseW * 4, baseH * 4);
+    getConstrainer()->setFixedAspectRatio ((double) baseW / baseH);
+    const auto envW = juce::SystemStats::getEnvironmentVariable ("LV_WIDTH", {}).getIntValue();   // dev: open at this width
+    const auto w = juce::jlimit (baseW, baseW * 4, envW > 0 ? envW : audioProcessor.getEditorWidth());
+    setSize (w, w * baseH / baseW);
     startTimerHz (120);
 }
 
@@ -357,18 +363,18 @@ void LyricVisualizerEditor::drawHud (juce::Graphics& g) const
 
     // Chord, under the hearts, in the palette's accent colour.
     g.setColour (juce::Colours::black);
-    g.drawText (ChordDetector::chordName (chord), getWidth() - 203, 47, 180, 26, juce::Justification::right);
+    g.drawText (ChordDetector::chordName (chord), baseW - 203, 47, 180, 26, juce::Justification::right);
     g.setColour (pal.accent);
-    g.drawText (ChordDetector::chordName (chord), getWidth() - 206, 44, 180, 26, juce::Justification::right);
+    g.drawText (ChordDetector::chordName (chord), baseW - 206, 44, 180, 26, juce::Justification::right);
 
     // Tone, like a game's status: under the chord.
     const auto [word, colour] = tone < 0.33f ? std::pair { "CLEAN",  juce::Colour (0xff3dc8e0) }
                               : tone < 0.55f ? std::pair { "CRUNCH", juce::Colour (0xffffc23d) }
                                              : std::pair { "FUZZ",   juce::Colour (0xffff3355) };
     g.setColour (juce::Colours::black);
-    g.drawText (word, getWidth() - 203, 77, 180, 26, juce::Justification::right);
+    g.drawText (word, baseW - 203, 77, 180, 26, juce::Justification::right);
     g.setColour (colour);
-    g.drawText (word, getWidth() - 206, 74, 180, 26, juce::Justification::right);
+    g.drawText (word, baseW - 206, 74, 180, 26, juce::Justification::right);
 
     // The lyric line, animated (LyricRenderer), in the dialog box drawn in drawScene.
     lyricRenderer.paint (g, dialogBox().reduced (14, 4),
@@ -376,7 +382,9 @@ void LyricVisualizerEditor::drawHud (juce::Graphics& g) const
                                                                             : LyricRenderer::Style::karaoke);
 
     // VCR on-screen display, top centre: mode + timecode (click to switch the
-    // mode), and the lyrics button under it.
+    // mode), then LYRICS, the style and CLEAN. Hidden in clean view unless the
+    // mouse just moved.
+    if (! controlsShown()) return;
     g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 17.0f, juce::Font::bold));
     const bool playback = audioProcessor.getModeParameter().getIndex() == 1;
     const auto ph = playheadNow();
@@ -387,17 +395,32 @@ void LyricVisualizerEditor::drawHud (juce::Graphics& g) const
     const bool particle = audioProcessor.getStyleParameter().getIndex() == 1;
     shadowText (particle ? juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\xa6 PARTICLE")) : juce::String (juce::CharPointer_UTF8 ("\xe2\x99\xaa KARAOKE")),
                 styleArea().getX() + 6, styleArea().getY() + 1, juce::Colour (0xff3dc8e0));
+    shadowText (juce::String (juce::CharPointer_UTF8 (cleanView ? "\xe2\x97\x89 CLEAN" : "\xe2\x97\x8b CLEAN")),
+                cleanArea().getX() + 6, cleanArea().getY() + 1, cleanView ? juce::Colour (0xff3de08a) : juce::Colour (0xffb0b4d8));
 }
 
-void LyricVisualizerEditor::mouseDown (const juce::MouseEvent& e)
+void LyricVisualizerEditor::mouseMove (const juce::MouseEvent&)
 {
-    if (lyricsArea().contains (e.getPosition()))
+    lastMouseMove = time;
+}
+
+void LyricVisualizerEditor::mouseDown (const juce::MouseEvent& event)
+{
+    lastMouseMove = time;
+    const auto pos = (event.position / zoom()).toInt();
+    if (cleanView && ! controlsShown()) return;   // first click only brings the controls back
+    if (cleanArea().contains (pos))
     {
-        lyricsPanel.setBounds (getLocalBounds());
+        cleanView = ! cleanView;
+        audioProcessor.setCleanView (cleanView);
+        return;
+    }
+    if (lyricsArea().contains (pos))
+    {
         lyricsPanel.open();
         return;
     }
-    if (styleArea().contains (e.getPosition()))
+    if (styleArea().contains (pos))
     {
         auto& st = audioProcessor.getStyleParameter();
         st.beginChangeGesture();
@@ -405,7 +428,7 @@ void LyricVisualizerEditor::mouseDown (const juce::MouseEvent& e)
         st.endChangeGesture();
         return;
     }
-    if (! modeArea().contains (e.getPosition())) return;
+    if (! modeArea().contains (pos)) return;
     auto& p = audioProcessor.getModeParameter();
     p.beginChangeGesture();
     p.setValueNotifyingHost (p.getIndex() == 1 ? 0.0f : 1.0f);
@@ -414,7 +437,7 @@ void LyricVisualizerEditor::mouseDown (const juce::MouseEvent& e)
 
 void LyricVisualizerEditor::drawCrt (juce::Graphics& g)
 {
-    const auto w = getWidth(), h = getHeight();
+    const auto w = baseW, h = baseH;
 
     // RGB split: red and blue ghosts of the scene pulled apart. Grows with grit,
     // kicks on a strum.
@@ -482,10 +505,21 @@ void LyricVisualizerEditor::drawCrt (juce::Graphics& g)
     g.fillAll();
 }
 
+// Everything is drawn in the base 640x360 space and scaled as one: the pixel
+// scene stays blocky (nearest neighbour), text and lines are drawn sharp at
+// the real size.
 void LyricVisualizerEditor::paint (juce::Graphics& g)
 {
+    g.addTransform (juce::AffineTransform::scale (zoom()));
     g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
-    g.drawImage (scene, getLocalBounds().toFloat());
+    g.drawImage (scene, juce::Rectangle<float> (0.0f, 0.0f, (float) baseW, (float) baseH));
     drawCrt (g);
     drawHud (g);
+}
+
+void LyricVisualizerEditor::resized()
+{
+    lyricsPanel.setBounds (0, 0, baseW, baseH);
+    lyricsPanel.setTransform (juce::AffineTransform::scale (zoom()));
+    audioProcessor.setEditorWidth (getWidth());
 }

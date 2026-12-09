@@ -92,6 +92,12 @@ public:
     // 0 Karaoke (the line fills with the chords), 1 Particle (still text).
     juce::AudioParameterChoice& getStyleParameter() noexcept { return *style; }
 
+    // Window size and clean view: not parameters, just remembered in the project.
+    int  getEditorWidth() const noexcept { return editorWidth; }
+    void setEditorWidth (int w) noexcept { editorWidth = w; }
+    bool getCleanView() const noexcept { return cleanView; }
+    void setCleanView (bool c) noexcept { cleanView = c; }
+
     // Message thread: takes the next waiting event. False when none.
     bool popEvent (Event&) noexcept;
 
@@ -108,6 +114,8 @@ private:
 
     juce::AudioParameterChoice* mode = nullptr;   // 0 Live, 1 Playback
     juce::AudioParameterChoice* style = nullptr;  // 0 Karaoke, 1 Particle
+    int  editorWidth = 640;
+    bool cleanView = false;
     static constexpr double lookaheadSeconds = 0.75;   // > the slowest decision (~600 ms between strums)
     int lookaheadSamples = 0, delayPos = 0;
     juce::AudioBuffer<float> delayLine;

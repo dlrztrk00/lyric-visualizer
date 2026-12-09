@@ -6,7 +6,7 @@ react to the guitar: chords pick the colour, loudness sets the size, strums
 make them bounce, and tone shapes the texture. The look is a 90s TV and a
 pixel-art game, with a cassette tape as the character.
 
-## Status: M5 done (animated lyrics, checked in Logic 2026-12-09); next M6
+## Status: M6, recording-ready (built 2026-12-09, not yet tried in Logic)
 
 What works now:
 - Loads in Logic as an audio effect (`aufx`). Audio passes through untouched.
@@ -79,7 +79,17 @@ What works now:
     the music.
   The line wraps to two rows and shrinks only if it has to.
 
-Next: M6, offline video export.
+- **Recording-ready (M6).** Takes are made by screen-recording the plugin
+  next to Logic and a camera window, so:
+  - the window resizes from its corner (640x360 up to 2560x1440, 16:9); the
+    whole screen is drawn in a 640x360 space and scaled as one, so the pixel
+    scene stays crisp and text is redrawn sharp. The size is saved with the
+    project.
+  - **○ CLEAN** (top centre) hides the on-screen controls; they come back for
+    2 s when the mouse moves over the window (the first click only brings
+    them back). Score, hearts, chord, tone and lyrics stay.
+  Offline video export was the original M6; dropped 2026-12-09 in favour of
+  live screen recording.
 
 ## Live and Playback
 
@@ -125,6 +135,8 @@ plays C G Am F, four strums each, and loops four demo lyric lines.
 ```bash
 open --env LV_DEMO=1 "build/LyricVisualizer_artefacts/Release/Standalone/Lyric Visualizer.app"
 ```
+
+`LV_WIDTH=1280` opens the window at that width (for checking the scaling).
 
 ## Test the analyser
 

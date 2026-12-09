@@ -29,7 +29,10 @@ public:
 
     void paint (juce::Graphics&) override;
 
+    void resized() override;
+
     static constexpr int sceneW = 160, sceneH = 90, scale = 4;
+    static constexpr int baseW = sceneW * scale, baseH = sceneH * scale;   // drawing space; the window scales it
 
 private:
     struct Spark { float x, y, vx, vy, life; };
@@ -41,10 +44,19 @@ private:
     void timerCallback() override;
     bool pollEvents();
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    float zoom() const { return (float) getWidth() / (float) baseW; }
+
+    // Clean view, for screen recordings: the on-screen controls hide, and come
+    // back for 2 s when the mouse moves over the window.
+    bool   cleanView = false;
+    double lastMouseMove = -10.0;
+    bool   controlsShown() const { return ! cleanView || time - lastMouseMove < 2.0; }
+    juce::Rectangle<int> cleanArea() const  { return { 446, 38, 90, 28 }; }
     // VCR-style display, top centre: mode + timecode, and the lyrics button.
-    juce::Rectangle<int> modeArea() const   { return { 222, 8, 200, 28 }; }
-    juce::Rectangle<int> lyricsArea() const { return { 222, 38, 98, 28 }; }
-    juce::Rectangle<int> styleArea() const  { return { 322, 38, 120, 28 }; }
+    juce::Rectangle<int> modeArea() const   { return { 210, 8, 200, 28 }; }
+    juce::Rectangle<int> lyricsArea() const { return { 210, 38, 98, 28 }; }
+    juce::Rectangle<int> styleArea() const  { return { 310, 38, 134, 28 }; }
     PlayheadNow playheadNow() const;
     juce::Rectangle<int> dialogBox() const  { return { 6 * scale, 72 * scale, 148 * scale, 15 * scale }; }
     void onStrum();

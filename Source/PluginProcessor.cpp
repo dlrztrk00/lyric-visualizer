@@ -23,6 +23,8 @@ void LyricVisualizerProcessor::getStateInformation (juce::MemoryBlock& dest)
     xml.setAttribute ("chordDelay", (double) visualDelayMs->get());
     xml.setAttribute ("mode", mode->getIndex());
     xml.setAttribute ("style", style->getIndex());
+    xml.setAttribute ("editorWidth", editorWidth);
+    xml.setAttribute ("cleanView", cleanView);
     withLyrics ([&] (const Lyrics& l) { xml.addChildElement (l.toXml().release()); });
     copyXmlToBinary (xml, dest);
 }
@@ -34,6 +36,8 @@ void LyricVisualizerProcessor::setStateInformation (const void* data, int size)
         *visualDelayMs = (float) xml->getDoubleAttribute ("chordDelay", visualDelayMs->get());
         *mode = xml->getIntAttribute ("mode", mode->getIndex());
         *style = xml->getIntAttribute ("style", style->getIndex());
+        editorWidth = xml->getIntAttribute ("editorWidth", editorWidth);
+        cleanView = xml->getBoolAttribute ("cleanView", cleanView);
         if (auto* l = xml->getChildByName ("Lyrics"))
         {
             withLyrics ([&] (Lyrics& lyr) { lyr.fromXml (*l); });
