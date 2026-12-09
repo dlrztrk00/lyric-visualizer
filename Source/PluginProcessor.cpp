@@ -20,6 +20,7 @@ void LyricVisualizerProcessor::getStateInformation (juce::MemoryBlock& dest)
     juce::XmlElement xml ("LyricVisualizer");
     xml.setAttribute ("chordDelay", (double) visualDelayMs->get());
     xml.setAttribute ("mode", mode->getIndex());
+    withLyrics ([&] (const Lyrics& l) { xml.addChildElement (l.toXml().release()); });
     copyXmlToBinary (xml, dest);
 }
 
@@ -29,6 +30,11 @@ void LyricVisualizerProcessor::setStateInformation (const void* data, int size)
     {
         *visualDelayMs = (float) xml->getDoubleAttribute ("chordDelay", visualDelayMs->get());
         *mode = xml->getIntAttribute ("mode", mode->getIndex());
+        if (auto* l = xml->getChildByName ("Lyrics"))
+        {
+            withLyrics ([&] (Lyrics& lyr) { lyr.fromXml (*l); });
+            lyricsChanged();
+        }
     }
 }
 
@@ -117,6 +123,20 @@ void LyricVisualizerProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     // Playback the lookahead covers the decision time, so the colour lands on
     // the strum; Live, the moment is already past and it shows at once.
     pushEvent ({ blockNs, Event::level, blockRms });
+
+    // Where the song is, stamped like everything else with when it's heard, so
+    // lyrics line up with the sound in both modes.
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            Event t { blockNs, Event::transport, 0.0f };
+            t.playing = pos->getIsPlaying();
+            if (auto sec = pos->getTimeInSeconds()) t.seconds = *sec;
+            else if (auto smp = pos->getTimeInSamples()) t.seconds = (double) *smp / currentFs;
+            if (auto q = pos->getPpqPosition()) { t.ppq = *q; t.hasPpq = true; }
+            if (auto b = pos->getBpm()) t.bpm = *b;
+            pushEvent (t);
+        }
 
     // Analysis runs on a mono mix of the input.
     if (numIn > 0)

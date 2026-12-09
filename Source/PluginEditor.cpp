@@ -56,6 +56,7 @@ LyricVisualizerEditor::LyricVisualizerEditor (LyricVisualizerProcessor& p)
     juce::Random starRng (1993);
     for (int i = 0; i < 26; ++i)
         stars.push_back ({ starRng.nextInt (sceneW), starRng.nextInt (44) });
+    addChildComponent (lyricsPanel);
     setSize (sceneW * scale, sceneH * scale);
     startTimerHz (120);
 }
@@ -128,6 +129,7 @@ bool LyricVisualizerEditor::pollEvents()
             case LyricVisualizerProcessor::Event::level: targetLevel = toMeter (ev.value); break;
             case LyricVisualizerProcessor::Event::tone:  targetTone = ev.value; break;
             case LyricVisualizerProcessor::Event::strum: strummed |= ! stale; break;
+            case LyricVisualizerProcessor::Event::transport: lastTransport = ev; haveTransport = true; break;
             case LyricVisualizerProcessor::Event::chord:
             {
                 const auto c = (int) ev.value;
@@ -139,6 +141,23 @@ bool LyricVisualizerEditor::pollEvents()
     if (waiting.size() > 20000) waiting.clear();   // a clock gone wrong: don't grow forever
     if (strummed) onStrum();
     return strummed || changed;
+}
+
+// The playhead as heard now: the last transport event that came due, run
+// forward while playing. At most 0.25 s forward, so a host that stops
+// calling the plugin doesn't run the lyrics on by themselves.
+PlayheadNow LyricVisualizerEditor::playheadNow() const
+{
+    PlayheadNow p;
+    if (! haveTransport) return p;
+    const auto& t = lastTransport;
+    const auto dt = t.playing ? juce::jlimit (0.0, 0.25, (double) (LyricVisualizerProcessor::nowNs() - t.atNs) / 1.0e9) : 0.0;
+    p.sec = t.seconds + dt;
+    p.ppq = t.ppq + dt * t.bpm / 60.0;
+    p.hasPpq = t.hasPpq;
+    p.playing = t.playing;
+    p.known = true;
+    return p;
 }
 
 // 120 Hz: events are checked every tick, so a strum or chord reaches the
@@ -173,10 +192,35 @@ void LyricVisualizerEditor::timerCallback()
             const auto c = progression[((int) (time / 0.5) / 4) % 4];
             if (c != chord) { chord = c; pal = paletteFor (c); }
         }
+
+        // A fake playhead, so the lyrics run too.
+        lastTransport.seconds = time;
+        lastTransport.playing = false;
+        haveTransport = true;
+        const auto ph = playheadNow();
+        audioProcessor.withLyrics ([&] (Lyrics& l)
+        {
+            if (l.lines.empty())
+            {
+                l.setText ("Demo line one, the tape starts rolling\nTwo: a longer line to see how the box handles it when it runs past the edge\nThree, and the chords change colour\nFour, then it loops");
+                for (size_t i = 0; i < l.lines.size(); ++i) l.lines[i].sec = 2.0 * (double) i;
+            }
+            const auto loopSec = std::fmod (ph.sec, 8.0);
+            lyricIndex = l.lineAt (loopSec, 0.0, false);
+            lyricText  = lyricIndex >= 0 ? l.lines[(size_t) lyricIndex].text : juce::String();
+            lyricInto  = l.secondsInto (lyricIndex, loopSec);
+        });
     }
     else
     {
         pollEvents();
+        const auto ph = playheadNow();
+        audioProcessor.withLyrics ([&] (const Lyrics& l)
+        {
+            lyricIndex = ph.known ? l.lineAt (ph.sec, ph.ppq, ph.hasPpq) : -1;
+            lyricText  = lyricIndex >= 0 ? l.lines[(size_t) lyricIndex].text : juce::String();
+            lyricInto  = l.secondsInto (lyricIndex, ph.sec);
+        });
         level = juce::jmax (targetLevel, level * 0.92f);
         tone += (targetTone - tone) * 0.06f;   // ~0.3 s to settle
     }
@@ -274,6 +318,14 @@ void LyricVisualizerEditor::drawScene()
     for (const auto& s : sparks)
         px ((int) s.x, (int) s.y, 2, 2, s.life > 0.5f ? white : pal.accent);
 
+    // RPG dialog box for the lyric line, along the bottom (text: drawHud).
+    if (lyricIndex >= 0 && lyricText.isNotEmpty())
+    {
+        px (4, 72, 152, 16, outline);
+        px (5, 73, 150, 14, white);
+        px (6, 74, 148, 12, juce::Colour (0xff10123a));
+    }
+
     // Hearts = loudness, top right, in scene pixels so they stay crisp.
     const int lit = juce::roundToInt (level * 5.0f);
     for (int i = 0; i < 5; ++i)
@@ -314,14 +366,37 @@ void LyricVisualizerEditor::drawHud (juce::Graphics& g) const
     g.setColour (colour);
     g.drawText (word, getWidth() - 206, 74, 180, 26, juce::Justification::right);
 
-    // Mode, like a VCR's on-screen display. Click to switch.
+    // The lyric line, typed in letter by letter (~40 a second), in the dialog
+    // box drawn in drawScene.
+    if (lyricIndex >= 0 && lyricText.isNotEmpty())
+    {
+        const int shown = juce::jmin (lyricText.length(), 1 + (int) (lyricInto * 40.0));
+        const auto box = dialogBox().reduced (14, 6);
+        g.setColour (juce::Colours::black);
+        g.drawFittedText (lyricText.substring (0, shown), box.translated (2, 2), juce::Justification::centredLeft, 2, 0.9f);
+        g.setColour (juce::Colours::white);
+        g.drawFittedText (lyricText.substring (0, shown), box, juce::Justification::centredLeft, 2, 0.9f);
+    }
+
+    // VCR on-screen display, top centre: mode + timecode (click to switch the
+    // mode), and the lyrics button under it.
+    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 17.0f, juce::Font::bold));
     const bool playback = audioProcessor.getModeParameter().getIndex() == 1;
-    shadowText (playback ? juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xb6 PLAYBACK")) : juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x8f LIVE")),
-                16, getHeight() - 40, playback ? juce::Colour (0xff3de08a) : juce::Colour (0xffff3355));
+    const auto ph = playheadNow();
+    const auto modeText = (playback ? juce::String (juce::CharPointer_UTF8 ("\xe2\x96\xb6 PLAYBACK")) : juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x8f LIVE")))
+                        + (ph.known ? "  " + LyricsPanel::timeText (ph.sec).substring (0, 5) : juce::String());
+    shadowText (modeText, modeArea().getX() + 6, modeArea().getY() + 1, playback ? juce::Colour (0xff3de08a) : juce::Colour (0xffff3355));
+    shadowText (juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\x8e LYRICS")), lyricsArea().getX() + 6, lyricsArea().getY() + 1, juce::Colour (0xffffc23d));
 }
 
 void LyricVisualizerEditor::mouseDown (const juce::MouseEvent& e)
 {
+    if (lyricsArea().contains (e.getPosition()))
+    {
+        lyricsPanel.setBounds (getLocalBounds());
+        lyricsPanel.open();
+        return;
+    }
     if (! modeArea().contains (e.getPosition())) return;
     auto& p = audioProcessor.getModeParameter();
     p.beginChangeGesture();

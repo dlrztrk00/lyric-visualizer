@@ -5,6 +5,7 @@
 #include <atomic>
 #include "GuitarAnalyser.h"
 #include "ChordDetector.h"
+#include "Lyrics.h"
 
 // Passes audio through untouched and listens: loudness (RMS/peak), strums, timbre, chords.
 // The audio thread writes the levels; the editor reads them on the message thread.
@@ -61,16 +62,29 @@ public:
     // ns, the same as nowNs().
     struct Event
     {
-        enum Type { level, tone, strum, chord };
+        enum Type { level, tone, strum, chord, transport };
         int64_t atNs;
         Type type;
         float value;
         int64_t decidedNs = 0;   // sync log: when the audio thread saw it
         int32_t blockSize = 0;
         int32_t playbackMode = 0;
+        // transport only: the host playhead at this block's first sample
+        double seconds = 0.0, ppq = 0.0, bpm = 120.0;
+        bool playing = false, hasPpq = false;
     };
 
     static int64_t nowNs() noexcept;
+
+    // The song's lyrics, saved with the project. Message thread only; the
+    // version goes up on every change so the editor knows to redraw.
+    template <typename Fn> auto withLyrics (Fn&& fn)
+    {
+        const juce::ScopedLock sl (lyricsLock);
+        return fn (lyrics);
+    }
+    void lyricsChanged() noexcept { ++lyricsVersion; }
+    uint32_t getLyricsVersion() const noexcept { return lyricsVersion.load(); }
 
     // 0 Live (no added delay), 1 Playback (lookahead; see processBlock).
     juce::AudioParameterChoice& getModeParameter() noexcept { return *mode; }
@@ -97,6 +111,10 @@ private:
     int64_t samplesSeen = 0;
     double clockOrigin = -1.0e18;
     int64_t lastChordNs = 0;
+
+    Lyrics lyrics;
+    juce::CriticalSection lyricsLock;
+    std::atomic<uint32_t> lyricsVersion { 0 };
 
     void pushEvent (const Event&) noexcept;
     juce::AbstractFifo fifo { 4096 };

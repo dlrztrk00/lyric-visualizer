@@ -6,7 +6,7 @@ react to the guitar: chords pick the colour, loudness sets the size, strums
 make them bounce, and tone shapes the texture. The look is a 90s TV and a
 pixel-art game, with a cassette tape as the character.
 
-## Status: M3 done (chords); next M4
+## Status: M4, lyrics (built 2026-12-09, not yet tried in Logic)
 
 What works now:
 - Loads in Logic as an audio effect (`aufx`). Audio passes through untouched.
@@ -47,11 +47,30 @@ What works now:
     the opposite hue. The chord name sits in the HUD.
   - always on: scanlines, curved-tube vignette, light static
 
-Next: M4, the lyric editor, synced to the Logic playhead.
+- **Lyrics (M4):** the line playing now sits in an RPG-style dialog box along
+  the bottom, typed in letter by letter (~40 a second); long lines wrap to two
+  rows. **✎ LYRICS** (top centre) opens the editor:
+  - **WRITE** — type or paste the lyrics, one line per row (blank rows are
+    dropped). Editing keeps each line's time when its text is unchanged, so a
+    typo fix untimes only that line and inserting a line shifts nothing.
+  - **SYNC** — play the song in Logic and press **TAP** (or Return / ↓ / T)
+    as each line starts; the red frame is the next line, green the one
+    playing. Click a line to tap it next; **UNDO** (or ↑ / Backspace) steps
+    back; **CLEAR ALL** removes every time.
+  A tap stores the playhead in seconds and in beats; playback uses beats when
+  Logic gives them, so a line stays on its bar if the tempo changes. The
+  lyrics are saved in the plugin state, i.e. in the Logic project. The
+  playhead is stamped like the strums (when it's heard), so tapping and
+  playback line up within the same mode; tap in the mode you'll play in.
+- **VCR display**, top centre: ● LIVE / ▶ PLAYBACK (click to switch) and the
+  timecode. If the timecode doesn't move while Logic plays, the playhead isn't
+  reaching the plugin.
+
+Next: M5, lyrics animated by the features.
 
 ## Live and Playback
 
-The mode sits bottom-left on the screen, like a VCR display; click it to
+The mode sits top centre on the screen, like a VCR display; click it to
 switch (it's also the **Mode** parameter). Default: Live.
 
 - **● LIVE** — for playing through it. Adds no delay to what you hear. The
@@ -87,8 +106,8 @@ turn it off.
 ## Demo mode
 
 To check the look without a guitar, launch the Standalone with `LV_DEMO=1`:
-it strums every 0.5 s, sweeps tone from clean to fuzz and back over 12 s, and
-plays C G Am F, four strums each.
+it strums every 0.5 s, sweeps tone from clean to fuzz and back over 12 s,
+plays C G Am F, four strums each, and loops four demo lyric lines.
 
 ```bash
 open --env LV_DEMO=1 "build/LyricVisualizer_artefacts/Release/Standalone/Lyric Visualizer.app"

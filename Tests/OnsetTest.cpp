@@ -12,6 +12,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "../Source/GuitarAnalyser.h"
 #include "../Source/ChordDetector.h"
+#include "../Source/Lyrics.h"
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -253,6 +254,42 @@ namespace
 
     // A progression strummed every 0.5 s, 2 s per chord, through reverb and noise:
     // the detector has to follow every change. Index into `chords`.
+    // Lyrics: editing keeps times, lookup picks the right line, state round-trips.
+    int runLyrics()
+    {
+        bool ok = true;
+        const auto check = [&] (bool c, const char* what) { if (! c) { std::printf ("  lyrics FAIL: %s\n", what); ok = false; } };
+
+        Lyrics l;
+        l.setText ("first\n\n  second  \nthird");
+        check (l.lines.size() == 3 && l.lines[1].text == "second", "blank rows dropped, lines trimmed");
+        l.lines[0].sec = 1.0; l.lines[1].sec = 5.0; l.lines[2].sec = 9.0;
+        l.lines[1].ppq = 8.0;
+
+        check (l.lineAt (0.5, 0.0, false) == -1, "nothing before the first line");
+        check (l.lineAt (1.0, 0.0, false) == 0, "a line starts exactly on its time");
+        check (l.lineAt (6.0, 0.0, false) == 1, "seconds lookup");
+        check (l.lineAt (20.0, 0.0, false) == 2, "last line holds");
+        check (l.lineAt (4.0, 8.5, true) == 1, "ppq wins when both have it (tempo changed)");
+
+        l.setText ("intro\nfirst\nsecond\nthird");   // a line inserted on top
+        check (l.lines[0].sec < 0 && l.lines[1].sec == 1.0 && l.lines[2].sec == 5.0 && l.lines[3].sec == 9.0, "insert keeps times by text");
+        l.setText ("intro\nfirst\nsecnd\nthird");    // a typo
+        check (l.lines[2].sec < 0 && l.lines[3].sec == 9.0, "edited line untimed, others kept");
+
+        Lyrics back;
+        back.fromXml (*l.toXml());
+        check (back.lines.size() == 4 && back.lines[3].sec == 9.0 && back.lines[1].text == "first", "saves and loads");
+
+        Lyrics tr;
+        tr.setText (juce::String (juce::CharPointer_UTF8 ("\xc4\x9f\xc3\xbc\xc5\x9f \xc3\xa7\xc4\xb1\xc4\x9f\xc4\xb1r")));
+        Lyrics trBack; trBack.fromXml (*tr.toXml());
+        check (trBack.lines[0].text == tr.lines[0].text, "Turkish letters survive saving");
+
+        std::printf (ok ? "lyrics PASS\n" : "lyrics FAIL\n");
+        return ok ? 0 : 1;
+    }
+
     int runProgression()
     {
         const int prog[] = { 7, 3, 4, 8, 7, 3, 4, 8 };   // C G Am F, twice
@@ -432,7 +469,8 @@ int main (int argc, char** argv)
     const auto strums = runSynthetic();
     const auto timbre = runTimbre();
     const auto chordsOk = runChords();
+    const auto lyricsResult = runLyrics();
     const auto progression = runProgression();
     const auto realisticChords = runChordsRealistic();
-    return strums | timbre | chordsOk | progression | realisticChords;
+    return strums | timbre | chordsOk | progression | realisticChords | lyricsResult;
 }
