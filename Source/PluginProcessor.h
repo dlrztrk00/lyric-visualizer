@@ -89,6 +89,9 @@ public:
     // 0 Live (no added delay), 1 Playback (lookahead; see processBlock).
     juce::AudioParameterChoice& getModeParameter() noexcept { return *mode; }
 
+    // 0 Karaoke (the line fills with the chords), 1 Particle (still text).
+    juce::AudioParameterChoice& getStyleParameter() noexcept { return *style; }
+
     // Message thread: takes the next waiting event. False when none.
     bool popEvent (Event&) noexcept;
 
@@ -104,6 +107,7 @@ private:
     double currentFs = 44100.0;
 
     juce::AudioParameterChoice* mode = nullptr;   // 0 Live, 1 Playback
+    juce::AudioParameterChoice* style = nullptr;  // 0 Karaoke, 1 Particle
     static constexpr double lookaheadSeconds = 0.75;   // > the slowest decision (~600 ms between strums)
     int lookaheadSamples = 0, delayPos = 0;
     juce::AudioBuffer<float> delayLine;

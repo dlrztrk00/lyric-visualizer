@@ -209,6 +209,7 @@ void LyricVisualizerEditor::timerCallback()
             lyricIndex = l.lineAt (loopSec, 0.0, false);
             lyricText  = lyricIndex >= 0 ? l.lines[(size_t) lyricIndex].text : juce::String();
             lyricInto  = l.secondsInto (lyricIndex, loopSec);
+            lyricDuration = l.durationOf (lyricIndex);
         });
     }
     else
@@ -220,6 +221,7 @@ void LyricVisualizerEditor::timerCallback()
             lyricIndex = ph.known ? l.lineAt (ph.sec, ph.ppq, ph.hasPpq) : -1;
             lyricText  = lyricIndex >= 0 ? l.lines[(size_t) lyricIndex].text : juce::String();
             lyricInto  = l.secondsInto (lyricIndex, ph.sec);
+            lyricDuration = l.durationOf (lyricIndex);
         });
         level = juce::jmax (targetLevel, level * 0.92f);
         tone += (targetTone - tone) * 0.06f;   // ~0.3 s to settle
@@ -238,6 +240,8 @@ void LyricVisualizerEditor::timerCallback()
     }
     sparks.erase (std::remove_if (sparks.begin(), sparks.end(), [] (const Spark& s) { return s.life <= 0.0f; }),
                   sparks.end());
+
+    lyricRenderer.update (lyricIndex, lyricText, lyricInto, lyricDuration, level, tone, impulse, pal.accent, time);
 
     drawScene();
     repaint();
@@ -321,9 +325,9 @@ void LyricVisualizerEditor::drawScene()
     // RPG dialog box for the lyric line, along the bottom (text: drawHud).
     if (lyricIndex >= 0 && lyricText.isNotEmpty())
     {
-        px (4, 72, 152, 16, outline);
-        px (5, 73, 150, 14, white);
-        px (6, 74, 148, 12, juce::Colour (0xff10123a));
+        px (4, 70, 152, 19, outline);
+        px (5, 71, 150, 17, white);
+        px (6, 72, 148, 15, juce::Colour (0xff10123a));
     }
 
     // Hearts = loudness, top right, in scene pixels so they stay crisp.
@@ -366,17 +370,10 @@ void LyricVisualizerEditor::drawHud (juce::Graphics& g) const
     g.setColour (colour);
     g.drawText (word, getWidth() - 206, 74, 180, 26, juce::Justification::right);
 
-    // The lyric line, typed in letter by letter (~40 a second), in the dialog
-    // box drawn in drawScene.
-    if (lyricIndex >= 0 && lyricText.isNotEmpty())
-    {
-        const int shown = juce::jmin (lyricText.length(), 1 + (int) (lyricInto * 40.0));
-        const auto box = dialogBox().reduced (14, 6);
-        g.setColour (juce::Colours::black);
-        g.drawFittedText (lyricText.substring (0, shown), box.translated (2, 2), juce::Justification::centredLeft, 2, 0.9f);
-        g.setColour (juce::Colours::white);
-        g.drawFittedText (lyricText.substring (0, shown), box, juce::Justification::centredLeft, 2, 0.9f);
-    }
+    // The lyric line, animated (LyricRenderer), in the dialog box drawn in drawScene.
+    lyricRenderer.paint (g, dialogBox().reduced (14, 4),
+                         audioProcessor.getStyleParameter().getIndex() == 1 ? LyricRenderer::Style::particle
+                                                                            : LyricRenderer::Style::karaoke);
 
     // VCR on-screen display, top centre: mode + timecode (click to switch the
     // mode), and the lyrics button under it.
@@ -387,6 +384,9 @@ void LyricVisualizerEditor::drawHud (juce::Graphics& g) const
                         + (ph.known ? "  " + LyricsPanel::timeText (ph.sec).substring (0, 5) : juce::String());
     shadowText (modeText, modeArea().getX() + 6, modeArea().getY() + 1, playback ? juce::Colour (0xff3de08a) : juce::Colour (0xffff3355));
     shadowText (juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\x8e LYRICS")), lyricsArea().getX() + 6, lyricsArea().getY() + 1, juce::Colour (0xffffc23d));
+    const bool particle = audioProcessor.getStyleParameter().getIndex() == 1;
+    shadowText (particle ? juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\xa6 PARTICLE")) : juce::String (juce::CharPointer_UTF8 ("\xe2\x99\xaa KARAOKE")),
+                styleArea().getX() + 6, styleArea().getY() + 1, juce::Colour (0xff3dc8e0));
 }
 
 void LyricVisualizerEditor::mouseDown (const juce::MouseEvent& e)
@@ -395,6 +395,14 @@ void LyricVisualizerEditor::mouseDown (const juce::MouseEvent& e)
     {
         lyricsPanel.setBounds (getLocalBounds());
         lyricsPanel.open();
+        return;
+    }
+    if (styleArea().contains (e.getPosition()))
+    {
+        auto& st = audioProcessor.getStyleParameter();
+        st.beginChangeGesture();
+        st.setValueNotifyingHost (st.getIndex() == 1 ? 0.0f : 1.0f);
+        st.endChangeGesture();
         return;
     }
     if (! modeArea().contains (e.getPosition())) return;

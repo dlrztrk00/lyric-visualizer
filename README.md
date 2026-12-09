@@ -6,7 +6,7 @@ react to the guitar: chords pick the colour, loudness sets the size, strums
 make them bounce, and tone shapes the texture. The look is a 90s TV and a
 pixel-art game, with a cassette tape as the character.
 
-## Status: M4 done (lyrics, checked in Logic 2026-12-09); next M5
+## Status: M5, animated lyrics (built 2026-12-09, not yet tried in Logic)
 
 What works now:
 - Loads in Logic as an audio effect (`aufx`). Audio passes through untouched.
@@ -66,7 +66,20 @@ What works now:
   timecode. If the timecode doesn't move while Logic plays, the playhead isn't
   reaching the plugin.
 
-Next: M5, lyrics animated by the features.
+- **Animated lyrics (M5).** Two styles, switched by clicking ♪ KARAOKE /
+  ✦ PARTICLE (top centre; also the **Lyrics style** parameter):
+  - **Karaoke** (default): the whole line is there to read, dim, and fills in
+    letter by letter over most of the line's time (never slower than ~5
+    letters a second). Each letter takes the colour of the chord playing when
+    it fills, so a finished line records the chords under it. Each letter hops
+    as it fills; a strum lifts the last few filled letters. Loudness makes the
+    text a little bigger (up to +12%). Distortion splits red from blue on the
+    filled letters and makes them jitter; clean stays crisp.
+  - **Particle**: the line stays still, white and readable; the scene carries
+    the music.
+  The line wraps to two rows and shrinks only if it has to.
+
+Next: M6, offline video export.
 
 ## Live and Playback
 

@@ -13,6 +13,8 @@ LyricVisualizerProcessor::LyricVisualizerProcessor()
         juce::AudioParameterFloatAttributes().withLabel ("ms")));
     addParameter (mode = new juce::AudioParameterChoice (
         juce::ParameterID { "mode", 1 }, "Mode", juce::StringArray { "Live", "Playback" }, 0));
+    addParameter (style = new juce::AudioParameterChoice (
+        juce::ParameterID { "style", 1 }, "Lyrics style", juce::StringArray { "Karaoke", "Particle" }, 0));
 }
 
 void LyricVisualizerProcessor::getStateInformation (juce::MemoryBlock& dest)
@@ -20,6 +22,7 @@ void LyricVisualizerProcessor::getStateInformation (juce::MemoryBlock& dest)
     juce::XmlElement xml ("LyricVisualizer");
     xml.setAttribute ("chordDelay", (double) visualDelayMs->get());
     xml.setAttribute ("mode", mode->getIndex());
+    xml.setAttribute ("style", style->getIndex());
     withLyrics ([&] (const Lyrics& l) { xml.addChildElement (l.toXml().release()); });
     copyXmlToBinary (xml, dest);
 }
@@ -30,6 +33,7 @@ void LyricVisualizerProcessor::setStateInformation (const void* data, int size)
     {
         *visualDelayMs = (float) xml->getDoubleAttribute ("chordDelay", visualDelayMs->get());
         *mode = xml->getIntAttribute ("mode", mode->getIndex());
+        *style = xml->getIntAttribute ("style", style->getIndex());
         if (auto* l = xml->getChildByName ("Lyrics"))
         {
             withLyrics ([&] (Lyrics& lyr) { lyr.fromXml (*l); });

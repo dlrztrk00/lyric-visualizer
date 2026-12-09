@@ -92,6 +92,18 @@ public:
         return juce::jmax (0.0, sec - lines[(size_t) index].sec);
     }
 
+    // How long the line lasts: until the next line starts, in seconds; 4 s
+    // for the last one.
+    double durationOf (int index) const noexcept
+    {
+        if (index < 0 || index >= (int) lines.size()) return 4.0;
+        const auto start = lines[(size_t) index].sec;
+        double next = 1.0e300;
+        for (auto& l : lines)
+            if (l.isTimed() && l.sec > start + 1.0e-6) next = juce::jmin (next, l.sec);
+        return next < 1.0e299 ? next - start : 4.0;
+    }
+
     std::unique_ptr<juce::XmlElement> toXml() const
     {
         auto xml = std::make_unique<juce::XmlElement> ("Lyrics");

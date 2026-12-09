@@ -5,6 +5,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "LyricsPanel.h"
+#include "LyricRenderer.h"
 #include <vector>
 
 // Screen (M3): a 160x90 pixel-art game scene, upscaled 4x without smoothing,
@@ -15,8 +16,9 @@
 //   tone     -> clean: smooth and calm; distorted: jagged hills, RGB split,
 //               static, jittering rows, faster sparks
 //   chord    -> palette swap of the whole scene; chord name in the HUD
-// Lyrics (M4): the line playing now sits in an RPG-style dialog box at the
-// bottom, typed in letter by letter. The LYRICS button opens the editor.
+// Lyrics (M4-M5): the line playing now sits in an RPG-style dialog box at the
+// bottom, animated by the guitar (see LyricRenderer). LYRICS opens the
+// editor; KARAOKE / PARTICLE switches the style.
 // Polls the processor at 120 Hz; never touches the audio thread.
 class LyricVisualizerEditor : public juce::AudioProcessorEditor,
                               private juce::Timer
@@ -41,9 +43,10 @@ private:
     void mouseDown (const juce::MouseEvent&) override;
     // VCR-style display, top centre: mode + timecode, and the lyrics button.
     juce::Rectangle<int> modeArea() const   { return { 222, 8, 200, 28 }; }
-    juce::Rectangle<int> lyricsArea() const { return { 222, 38, 200, 28 }; }
+    juce::Rectangle<int> lyricsArea() const { return { 222, 38, 98, 28 }; }
+    juce::Rectangle<int> styleArea() const  { return { 322, 38, 120, 28 }; }
     PlayheadNow playheadNow() const;
-    juce::Rectangle<int> dialogBox() const  { return { 6 * scale, 74 * scale, 148 * scale, 12 * scale }; }
+    juce::Rectangle<int> dialogBox() const  { return { 6 * scale, 72 * scale, 148 * scale, 15 * scale }; }
     void onStrum();
     void syncLog (const LyricVisualizerProcessor::Event&, int64_t now);
     void drawScene();
@@ -81,7 +84,9 @@ private:
     // The line on screen, refreshed every frame.
     int          lyricIndex = -1;
     juce::String lyricText;
-    double       lyricInto = 0.0;   // seconds since the line started (typewriter)
+    double       lyricInto = 0.0;   // seconds since the line started
+    double       lyricDuration = 4.0;
+    LyricRenderer lyricRenderer;
 
     LyricsPanel lyricsPanel { audioProcessor, [this] { return playheadNow(); } };
 
