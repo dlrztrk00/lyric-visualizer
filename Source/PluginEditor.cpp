@@ -64,7 +64,24 @@ LyricVisualizerEditor::LyricVisualizerEditor (LyricVisualizerProcessor& p)
     const auto envW = juce::SystemStats::getEnvironmentVariable ("LV_WIDTH", {}).getIntValue();   // dev: open at this width
     const auto w = juce::jlimit (baseW, baseW * 4, envW > 0 ? envW : audioProcessor.getEditorWidth());
     setSize (w, w * baseH / baseW);
+    // Dev, for README/site images: LV_SNAPSHOT=<dir> saves a 2x PNG of the
+    // window every 0.75 s for the first 15 s; LV_CLEAN=1 starts in clean view;
+    // LV_PANEL=1 opens the lyrics panel.
+    snapshotDir = juce::SystemStats::getEnvironmentVariable ("LV_SNAPSHOT", {});
+    if (juce::SystemStats::getEnvironmentVariable ("LV_CLEAN", {}).isNotEmpty()) cleanView = true;
+    if (juce::SystemStats::getEnvironmentVariable ("LV_PANEL", {}).isNotEmpty()) lyricsPanel.open();
     startTimerHz (120);
+}
+
+void LyricVisualizerEditor::saveSnapshot()
+{
+    if (snapshotDir.isEmpty() || time > 15.0 || time - lastSnapshot < 0.75) return;
+    lastSnapshot = time;
+    const auto image = createComponentSnapshot (getLocalBounds(), true, 2.0f);
+    const juce::File file (snapshotDir + "/frame_" + juce::String (++snapshotCount).paddedLeft ('0', 2) + ".png");
+    file.getParentDirectory().createDirectory();
+    juce::FileOutputStream out (file);
+    if (out.openedOk()) { out.setPosition (0); out.truncate(); juce::PNGImageFormat().writeImageToStream (image, out); }
 }
 
 LyricVisualizerEditor::~LyricVisualizerEditor()
@@ -183,6 +200,7 @@ void LyricVisualizerEditor::timerCallback()
     }
 
     time += 1.0 / 60.0;
+    saveSnapshot();
 
     if (demo)
     {
@@ -206,9 +224,11 @@ void LyricVisualizerEditor::timerCallback()
         const auto ph = playheadNow();
         audioProcessor.withLyrics ([&] (Lyrics& l)
         {
-            if (l.lines.empty())
+            if (! demoLyricsLoaded)   // the demo's own text, whatever the saved state had
             {
-                l.setText ("Demo line one, the tape starts rolling\nTwo: a longer line to see how the box handles it when it runs past the edge\nThree, and the chords change colour\nFour, then it loops");
+                demoLyricsLoaded = true;
+                l.setText ({});
+                l.setText ("This is the line playing now\nEach letter fills in with the colour of the chord it was sung on, and long lines wrap\nStrum, and the last word jumps\nThen the demo loops");
                 for (size_t i = 0; i < l.lines.size(); ++i) l.lines[i].sec = 2.0 * (double) i;
             }
             const auto loopSec = std::fmod (ph.sec, 8.0);

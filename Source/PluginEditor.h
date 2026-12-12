@@ -87,7 +87,12 @@ private:
     std::deque<LyricVisualizerProcessor::Event> waiting;   // popped, not yet due
     float    targetLevel = 0.0f, targetTone = 0.0f;
     uint32_t timerTick = 0;
-    bool     demo = false;   // LV_DEMO=1: fake input, for checking the look without a guitar
+    juce::String snapshotDir;   // LV_SNAPSHOT, dev only
+    double   lastSnapshot = -1.0;
+    int      snapshotCount = 0;
+    void     saveSnapshot();
+    bool     demo = false;
+    bool     demoLyricsLoaded = false;   // LV_DEMO=1: fake input, for checking the look without a guitar
 
     // Playhead, as heard: the last transport event that came due.
     LyricVisualizerProcessor::Event lastTransport { 0, LyricVisualizerProcessor::Event::transport, 0.0f };

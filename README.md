@@ -2,13 +2,51 @@
 
 An audio plugin (AU + VST3) for guitar, built with [JUCE](https://juce.com).
 You write your lyrics inside the DAW. While you play, they appear on screen and
-react to the guitar: chords pick the colour, loudness sets the size, strums
-make them bounce, and tone shapes the texture. The look is a 90s TV and a
-pixel-art game, with a cassette tape as the character.
+react to the guitar. The look is a 90s TV and a pixel-art game, with a calm
+cassette tape as the character.
+
+![The plugin while playing: a pixel-art cassette on night hills, a score and combo counter, the chord G, and a lyric line filling in letter by letter in the colours of the chords it was sung on](docs/images/screen.jpg)
 
 ## Status: M6, recording-ready (built 2026-12-09, not yet tried in Logic)
 
-What works now:
+## What the guitar does to the screen
+
+| You play | The screen |
+|---|---|
+| a chord | the whole scene changes palette, like an old console changing levels; the chord name sits top right |
+| a strum | sparks, a VHS tracking slip, a flash of static, score and combo; the cassette bounces a pixel or two |
+| louder | the hills scroll faster, the reels spin faster, the lyrics grow a little |
+| distortion | jagged hills, red split from blue, jittering rows; the HUD reads CLEAN / CRUNCH / FUZZ |
+
+**Chords pick the colour.** The root sets the hue on a 12-step wheel (C red,
+each semitone 30° on); minor is the same hue, less saturated.
+
+![Three frames side by side: C in red and orange, G in blue and purple, F in green and blue with jagged hills](docs/images/chords.jpg)
+
+**Tone sets the texture.** Clean is smooth and calm; turn up the drive and the
+picture breaks up with it.
+
+![The scene played through fuzz: jagged hills, the cassette smeared with a VHS slip, red and blue split apart on the lyrics](docs/images/distorted.jpg)
+
+**Lyrics live in the plugin.** Write them in the panel, then play the song and
+tap as each line starts. The times are kept in beats, so a line stays on its
+bar if the tempo changes, and everything is saved in the Logic project.
+
+![The lyrics panel on its SYNC page: four lines with their start times, the playing line framed in green, and TAP, UNDO and CLEAR ALL buttons](docs/images/lyrics-panel.jpg)
+
+On screen, the line playing now fills in letter by letter (karaoke), and each
+letter keeps the colour of the chord it was sung on, so a finished line shows
+the chords under it.
+
+**Made to be screen-recorded.** The window scales from its corner and stays
+pixel-sharp; **○ CLEAN** hides the controls for a take.
+
+![Clean view: the same scene with the top-centre controls hidden; only score, hearts, chord, tone and lyrics remain](docs/images/clean-view.jpg)
+
+Images are from the Standalone's demo mode (see below), not a real take.
+
+## How it works
+
 - Loads in Logic as an audio effect (`aufx`). Audio passes through untouched.
 - **Strum detection:** spectral flux on log-compressed magnitudes, with an
   adaptive threshold and peak picking (1024-point FFT, 256-sample hop, 80 ms
@@ -136,7 +174,11 @@ plays C G Am F, four strums each, and loops four demo lyric lines.
 open --env LV_DEMO=1 "build/LyricVisualizer_artefacts/Release/Standalone/Lyric Visualizer.app"
 ```
 
-`LV_WIDTH=1280` opens the window at that width (for checking the scaling).
+Dev options, all with `LV_DEMO=1`:
+- `LV_WIDTH=1280` opens the window at that width (for checking the scaling).
+- `LV_SNAPSHOT=<folder>` saves a 2x PNG of the window every 0.75 s for the
+  first 15 s (how the images above were made); `LV_CLEAN=1` starts in clean
+  view; `LV_PANEL=1` opens the lyrics panel.
 
 ## Test the analyser
 
@@ -182,4 +224,4 @@ auval -v aufx Lyv1 Dlra
 ## In Logic
 
 Put it as an insert on the guitar track (Audio FX → Dilara → Lyric Visualizer).
-A clean DI signal works best for the analysis that comes in later milestones.
+A clean DI signal works best for the analysis.
